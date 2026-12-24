@@ -30,8 +30,11 @@ for name,ordinal in allvk.items():
 (out/'proxy.def').write_text(cfg)
 flags=['-std=c++17','-Wall','-Wextra','-Wno-missing-field-initializers','-Wno-cast-function-type','-O2','-static','-I',headers,'-Wl,--no-insert-timestamp']
 for mode in selected:
-    assert mode in modes+['replay','live']
+    assert mode in modes+['replay','live','portable']
     extra=[]
+    if mode=='portable':
+        extra=['-DLIVE=1','-DPORTABLE=1','-s']
+        run('g++',*flags,*extra,'tests/channel.cpp','-o',out/'portable-channel-test.exe')
     if mode in ['replay','live']:
         from cache import build_table
         build_table(mode=='live')
@@ -45,7 +48,7 @@ for mode in selected:
     folder=out/mode
     folder.mkdir(exist_ok=True)
     dll=folder/'vulkan-1.dll'
-    config='collect' if mode in ['replay','live'] else mode
+    config='collect' if mode in ['replay','live','portable'] else mode
     run('g++',*flags,'-shared',f'-DLAUNCHER_TEST={int(config!="observe")}',f'-DCAPTURE={int(config in modes[2:])}',f'-DPIPELINE_TEST={int(config in modes[3:])}',f'-DMESH_CHECK={int(config in modes[4:])}',f'-DCOLLECT={int(config=="collect")}',*extra,'src/proxy.cpp',out/'proxy.def',out/'libreal.a','-o',dll)
     assert exports(dll)==allvk
     p=pefile.PE(str(dll))

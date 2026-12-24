@@ -272,8 +272,10 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
     auto r=vkCreateDevice(g,&local,a,out);record("vkCreateDevice result=%d",r);return r;
 }
 VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *ci,const VkAllocationCallbacks *a,VkShaderModule *out){
-#ifdef REPLAY
+#if defined(REPLAY) || defined(LIVE)
     VkShaderModuleCreateInfo local=*ci;
+#endif
+#ifdef REPLAY
     if(capture()){
         if(const Pair *pair=lookup(ci->pCode,ci->codeSize)){
             record("replace #%zu old=%zu new=%zu",size_t(pair-table),pair->size,pair->length);

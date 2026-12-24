@@ -5,7 +5,7 @@ import json, re
 rows=[]
 for path in sorted(Path('logs').glob('doom-vk-*.log'),key=lambda f:f.stat().st_mtime):
     text=path.read_text()
-    if 'replace #' not in text:continue
+    if 'replace #' not in text and 'runtime replacement' not in text:continue
     lines=text.splitlines()
     def count(prefix):
         return sum(t.startswith(prefix) for t in lines)
@@ -18,5 +18,5 @@ for path in sorted(Path('logs').glob('doom-vk-*.log'),key=lambda f:f.stat().st_m
         graphics=results('graphics n='),compute=results('compute n='),rt=results('RT n='),
         deferred=results('deferred result='),present=results('present index='),
         rejected=count('capture STOP'),controlled_end=count('COLLECT end')>0))
-Path('evidence/pipeline-metrics.json').write_text(json.dumps(rows,indent=2)+'\n')
+Path('evidence/pipeline-metrics.json').write_text(json.dumps(rows,indent=2)+'\n',newline='\n')
 for r in rows:print(r)

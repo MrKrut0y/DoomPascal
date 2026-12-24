@@ -1,0 +1,49 @@
+"""Isolated Windows transaction and live channel checks. Supply the research workspace as argv[1]."""
+from pathlib import Path
+import os, shutil, sys, tempfile, subprocess, time
+root=Path.cwd()
+research=Path(sys.argv[1]).resolve()
+sys.path.insert(0,str(root/'tools'))
+with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
+    work=Path(tmp).resolve()
+    os.environ['LOCALAPPDATA']=str(work)
+    import pascal as p
+    p.ROOT=root/'dist/Pascal/_internal'
+    p.HOME.mkdir()
+    os.chdir(p.HOME)
+    game=work/'Fake install'
+    (game/p.CFG).parent.mkdir(parents=True)
+    for name in p.EXES:
+        shutil.copyfile(research/'originals'/name,game/name)
+    shutil.copyfile(research/'originals/launcher.cfg',game/p.CFG)
+    p.busy=lambda: False
+    for wrapper in (False,True):
+        if wrapper:
+            for name in [p.DLL,p.REAL]:
+                shutil.copyfile(research/'originals'/name,game/name)
+        old=[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+        p.install(game)
+        assert p.digest(game/p.DLL)==p.digest(p.ROOT/'proxy.dll')
+        assert p.digest(game/p.CFG)!=p.ORIGINAL
+        p.restore(game)
+        assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    (game/p.DLL).write_bytes(b'unknown')
+    try:
+        p.install(game)
+    except RuntimeError:
+        assert (game/p.DLL).read_bytes()==b'unknown' and not p.STATE.exists()
+    else:
+        raise AssertionError('accepted unknown DLL')
+    print('PASS clean install, third-party rollback, unknown DLL refusal')
+    test=root/'build/portable-channel-test.exe'
+    source=next((research/'logs/batch').glob('*-aabfab81.spv'))
+    output=research/'build/batch'/source.name
+    for _ in range(2):
+        proc=[]
+        def start():
+            proc.append(subprocess.Popen([test,source,output]))
+        p.busy=lambda:proc[0].poll() is None
+        p.serve(start)
+        assert proc[0].wait()==0
+    assert '"cached": true' in Path('evidence/local.jsonl').read_text()
+    os.chdir(root)

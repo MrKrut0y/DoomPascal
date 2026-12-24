@@ -11,7 +11,9 @@ target=Path('build/batch')
 pattern=re.compile(r'^(\d+)-(\d+)-(\d+)\.request$')
 locks=[threading.Lock() for _ in range(256)]
 known={}
-version=hashlib.sha256(Path('tools/promote.py').read_bytes()+Path('tools/batch.py').read_bytes()).hexdigest()
+import sys
+source=Path(getattr(sys,'_MEIPASS','.'))/'tools'
+version=hashlib.sha256((source/'promote.py').read_bytes()+(source/'batch.py').read_bytes()).hexdigest()
 def publish(path,data):
     partial=path.with_suffix('.part')
     partial.write_bytes(data)

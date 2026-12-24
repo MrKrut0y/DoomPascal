@@ -2,11 +2,11 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti. Both tests came back positive.
 
-**Main menu and graphics settings confirmed on Windows.** This experimental Vulkan compatibility project reached the menu twice on one Pascal machine. The second run was visually verified and exited normally after 5 min 27 s. Campaign loading, in-game lighting, performance and long-term stability remain untested.
+**Gameplay reached on Windows with the research build.** The tester loaded a campaign level at 1920×1080 output on Low. One screenshot shows 57 FPS and 17.3 ms. Internal render resolution, average FPS and lows are unknown. The tester reports flickering in menus and cutscenes. Steam recorded an access violation (0xC0000005) after 23 min 36 s. The cause is unknown.
 
 > Кто-то запустил DOOM на тесте на беременность. Я запустил DOOM: The Dark Ages на GTX 1080 Ti. Оба теста положительные.
 
-**Русский** — на GTX 1080 Ti подтверждены главное меню и настройки изображения. Два запуска на одном ПК, оба завершились штатно. Кампанию не проверяли. Опубликованы исходники для исследования. Для сборки нужны собственные локальные данные. [Инструкция и ограничения](BUILD-RU.md).
+**Русский** — на GTX 1080 Ti загружен уровень кампании. На одном кадре при выводе Full HD и низком пресете видно 57 FPS. Есть мерцание в меню и роликах, зафиксирован аварийный выход. [Переносимая альфа](ALPHA.md) · [Как тестировать и записать видео](TESTING-RU.md) · [Исследовательская сборка](BUILD-RU.md).
 
 ![Main menu, left portion of the game window](evidence/menu-proof.jpg)
 
@@ -28,7 +28,9 @@ Special thanks to [jase212007](https://github.com/jase212007) for [Thanos Wrappe
 
 On 24 December 2026, Steam tracked the first game process (20244) for 234 seconds and the repeat (4024) for 327 seconds. Both returned exit code 0. The first menu observation was reported by the tester. The screenshots came from the repeat. The menu image omits the account name.
 
-[Two Vulkan traces summarized](evidence/pipeline-metrics.json) with [metrics.py](tools/metrics.py) show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
+The first two [Vulkan traces summarized](evidence/pipeline-metrics.json) with [metrics.py](tools/metrics.py) show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
+
+The research gameplay run (10136) recorded no rejected shaders but ended abnormally. The [portable alpha menu test](evidence/alpha-menu.jpg) (21784) started with an empty cache. All 386 live outputs matched the SHA-256 digests of previously checked conversions. Steam reported exit 0 and the original DLLs and launcher configuration were verified after restoration. Gameplay with this package remains untested. Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). Queue files accumulate across launches in this alpha.
 
 ## How it works
 
@@ -36,8 +38,12 @@ The local [Vulkan proxy](src/proxy.cpp) adjusts selected feature reports for the
 
 ## Before experimenting
 
-This is a source snapshot, with machine-specific scripts and no installer. A fresh clone cannot run the game by itself. Use your own Steam install and locally generated shader data. No game executables, shaders, caches, third-party wrappers, crash dumps or compiled DLLs are distributed. The local replay and live binaries embed game data. Keep them private.
+The [portable alpha](ALPHA.md) uses a separate proxy with no embedded game modules. It discovers Steam libraries and translates shaders locally on first use. It checks both executables, launcher configuration and Vulkan loader against the tested versions. Unknown files will stop setup. Back up saves before testing. The entire alpha is experimental.
 
-The test used an existing [Thanos wrapper](https://github.com/jase212007/Thanos_wrapper) installation as its rollback state. The live test substituted this project's proxy. Never overwrite System32, remove hash checks or test on a valued save. Unsupported modules can cause an intentional exit with code 73. The translator times out after inactivity.
+For a developer build use a separate checkout with the Vulkan headers and SPIRV-Tools builds in [BUILD-RU.md](BUILD-RU.md), Python 3.13, PyInstaller 6.16.0, pefile and MinGW x64 including strip. Place a local copy of your verified system Vulkan loader at `originals/vulkan-1_real.dll` for build-time export checks. From the repository root run `python tools/package_alpha.py`. Only the loader digest goes into the package. Run `python tests/portable.py PATH_TO_PRIVATE_RESEARCH_WORKSPACE` to check the installer on temporary copies and compare a cold and cached conversion against a reference sample.
+
+The earlier research scripts are machine-specific. Never distribute their live or replay binaries, which embed game data. Never distribute game executables, shaders, caches or crash dumps.
+
+The research test used an existing [Thanos wrapper](https://github.com/jase212007/Thanos_wrapper) installation as its rollback state. The live test substituted this project's proxy. Never overwrite System32, remove hash checks or test on a valued save. Unsupported modules can cause an intentional exit with code 73. Only the research worker times out after inactivity.
 
 For independent reports include GPU, driver, game build, last visible screen and exit code. Please omit personal details and game files. This project makes no priority claim and is unaffiliated with id Software, Bethesda and NVIDIA.

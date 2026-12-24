@@ -1,4 +1,6 @@
 /build/
+/dist/
+/Pascal.spec
 /originals/
 /logs/
 /Thanos_wrapper-main/
