@@ -8,7 +8,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     work=Path(tmp).resolve()
     os.environ['LOCALAPPDATA']=str(work)
     import pascal as p
-    p.ROOT=root/'dist/Pascal/_internal'
+    p.ROOT=root/'build/payload'
     p.HOME.mkdir()
     os.chdir(p.HOME)
     game=work/'Fake install'
@@ -38,12 +38,16 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     test=root/'build/portable-channel-test.exe'
     source=next((research/'logs/batch').glob('*-aabfab81.spv'))
     output=research/'build/batch'/source.name
-    for _ in range(2):
+    for attempt in range(2):
         proc=[]
         def start():
             proc.append(subprocess.Popen([test,source,output]))
         p.busy=lambda:proc[0].poll() is None
-        p.serve(start)
+        events=[]
+        p.serve(start,lambda *args:events.append(args))
+        assert ("running",1,attempt,0) in events, events
+        assert not list(p.tr.queue.iterdir())
         assert proc[0].wait()==0
-    assert '"cached": true' in Path('evidence/local.jsonl').read_text()
+    assert len(Path("evidence/local.jsonl").read_text().splitlines())==1
+    print("PASS progress, cache hit, queue cleanup")
     os.chdir(root)

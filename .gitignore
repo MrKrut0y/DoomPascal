@@ -16,3 +16,4 @@
 *.dmp
 __pycache__/
 *.pyc
+/DoomPascal.spec

@@ -1,6 +1,6 @@
 """Temporary installation and local conversion for the Steam 27066359 alpha."""
 import concurrent.futures as futures
-import ctypes, hashlib, json, os, re, shutil, subprocess, sys, time, winreg
+import ctypes, hashlib, json, os, re, subprocess, sys, time, winreg
 from pathlib import Path
 import promote, translate as tr
 
@@ -16,6 +16,7 @@ EXES = {'DOOMTheDarkAges.exe':'80ae52b96b0060122a8b4ea402490b838e5b791c5d5d2f161
         'idTechLauncher.exe':'6c71b3d6d010d5a8035bda88e002105ab8c00eea20589f338b12511fccaf71cc'}
 FLAGS = '-applaunch 3017860 +r_allowRayTracingOnOlderGPUs 1 +r_rayTraceOpaqueUseRayQueries 0 +r_irradianceVolume 0 +r_raytracedReflections 0'.split()
 STATE = HOME/'session.json'
+tr.queue=Path('build/channel-v2')
 
 def demand(ok, reason):
     if not ok:
@@ -51,7 +52,8 @@ def locate():
     raise RuntimeError('Steam installation of DOOM The Dark Ages not found.')
 
 def processes():
-    listing = subprocess.check_output([SYSTEM/'tasklist.exe','/fo','csv','/nh'],timeout=15)
+    listing = subprocess.check_output([SYSTEM/'tasklist.exe','/fo','csv','/nh'],timeout=15,
+                                      creationflags=subprocess.CREATE_NO_WINDOW)
     demand(b'","' in listing, 'Cannot read Windows process list.')
     return {line.split(b'"')[1].lower() for line in listing.splitlines() if line.startswith(b'"')}
 
@@ -98,7 +100,7 @@ def restore(game):
         return
     saved,plans=json.loads(STATE.read_text())
     demand(Path(saved)==game and set(plans)=={DLL,REAL,CFG},'Backup belongs to a different installation')
-    demand(not busy(),'Close the game first and run Restore.cmd')
+    demand(not busy(),'Close the game first and run DoomPascal.exe --restore.')
     for name in [DLL,CFG,REAL]:
         target=game/name
         before,after=plans[name]
@@ -114,29 +116,58 @@ def restore(game):
             target.unlink()
         demand(digest(target)==before,'Restore failed: '+name)
     STATE.unlink()
-    print('Original files restored and verified.')
+
+
+# The only converter change between these exact versions hides tool windows.
+V1='0be600860a9d19357fa95ee0c32cfa4705f822d6633ffc23447e2d82d6dff801'
+V2='65545d78438c8dc2b010a967fb1323403794462f0dc2f839da8083c3fd660000'
 
 def prepare():
     for d in [tr.queue,tr.cache,tr.target,Path('evidence')]:
         d.mkdir(parents=True,exist_ok=True)
     promote.tools=ROOT/'spvtools'
-    for line in Path('evidence/local.jsonl').read_text().splitlines() if Path('evidence/local.jsonl').exists() else ():
-        try:
-            row=json.loads(line)
-            if row.get('validation')=='PASS' and row.get('version')==tr.version:
-                tr.known[row['sha256']]=row
-        except (ValueError,KeyError):
-            continue
+    for tool in ['as','dis','val']:
+        demand((promote.tools/f'spirv-{tool}.exe').is_file(),'SPIR-V tools missing')
+    tr.known.clear()
+    log=Path('evidence/local.jsonl')
+    if log.exists():
+        with log.open() as entries:
+            for line in entries:
+                try:
+                    row=json.loads(line)
+                    if not isinstance(row,dict) or row.get('validation')!='PASS':
+                        continue
+                    if row.get('version')==V1 and tr.version==V2:
+                        row['version']=V2
+                    if row.get('version')==tr.version and 'converted_sha256' in row:
+                        tr.known[row['sha256']]=row
+                except (ValueError,KeyError,TypeError):
+                    continue
 
-def serve(launch):
+def cleanup():
+    # Only session traffic in the dedicated v2 queue. Never remove cache or backups.
+    if not tr.queue.is_dir() or tr.queue.is_symlink() or tr.queue.is_junction():
+        return
+    if tr.queue.resolve() != HOME.resolve()/'build/channel-v2':
+        return
+    for f in tr.queue.iterdir():
+        if re.fullmatch(r'\d+-\d+-\d+\.(request|output|failed|writing|part)',f.name):
+            try:
+                if f.is_file() and not f.is_symlink():
+                    f.unlink()
+            except OSError:
+                continue
+
+def serve(launch,notify=lambda *args:None):
     prepare()
+    cleanup()
     seen=set(tr.queue.glob('*.request'))
     pending={}
     active=False
     last=0
     start=time.monotonic()
-    total=0
-    print('Ready. Leave this window open until the game closes.',flush=True)
+    total=cached=errors=0
+    notify('waiting')
     launch()
     with futures.ThreadPoolExecutor(5) as pool:
         while True:
@@ -153,49 +184,69 @@ def serve(launch):
                 except Exception as ex:
                     tr.publish(path.with_suffix('.failed'),b'failed')
                     row={'validation':'STOP','reason':type(ex).__name__}
-                with Path('evidence/local.jsonl').open('a') as log:
-                    log.write(json.dumps(row)+'\n')
+                if not row.get('cached'):
+                    with Path('evidence/local.jsonl').open('a') as log:
+                        log.write(json.dumps(row)+'\n')
                 total+=1
-                if total%25==0 or row.get('validation')!='PASS':
-                    print('Shaders:',total,row.get('validation'),row.get('reason',''),flush=True)
+                cached+=int(bool(row.get('cached')))
+                errors+=int(row.get('validation')!='PASS')
+                # The DLL now waits only for the response, never the request.
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                notify('running',total,cached,errors)
             now=time.monotonic()
-            if now-last>2:
+            if now-last>1:
                 last=now
                 if busy():
+                    if not active:
+                        notify('running',total,cached,errors)
                     active=True
                 elif active and not pending:
+                    cleanup()
+                    demand(not errors,'Shader conversion failed. See evidence/local.jsonl')
                     return
                 elif now-start>180 and not active:
                     raise RuntimeError('Steam did not start the game within 3 minutes.')
-            time.sleep(.025)
+            time.sleep(.008 if not total or pending or now-start<90 else .04)
 
-def main():
+def run(action,notify=lambda *args:None):
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
+    k.CloseHandle.argtypes=[ctypes.c_void_p]
+    ctypes.set_last_error(0)
     lock=k.CreateMutexW(None,False,'Local\\DoomPascalAlpha1')
-    demand(lock and ctypes.get_last_error()!=183,'Another launcher is running.')
-    HOME.mkdir(parents=True,exist_ok=True)
-    os.chdir(HOME)
-    steam,game=locate()
-    demand(not busy(),'Close DOOM and the game launcher first.')
-    restore(game)
-    if '--restore' in sys.argv:
-        return
-    inspect(game)
-    print('Compatible Steam files:',game,flush=True)
-    if '--check' in sys.argv:
-        return
-    demand(b'steam.exe' in processes(),'Start Steam first.')
-    print('Experimental build. Flicker and crashes possible. Use a spare save slot.')
+    duplicate=ctypes.get_last_error()==183
     try:
-        install(game)
-        serve(lambda:subprocess.Popen([steam,*FLAGS],cwd=steam.parent))
-    finally:
+        demand(lock and not duplicate,'Another launcher is running.')
+        HOME.mkdir(parents=True,exist_ok=True)
+        os.chdir(HOME)
+        notify('checking')
+        steam,game=locate()
+        demand(not busy(),'Close DOOM and the game launcher first.')
+        if action=='check':
+            demand(not STATE.exists(),'Restore the previous session first.')
+            inspect(game)
+            return 'compatible'
+        had_session=STATE.exists()
         restore(game)
+        if action=='restore':
+            cleanup()
+            return 'restored' if had_session else 'clean'
+        demand(action=='play','Invalid action')
+        demand(b'steam.exe' in processes(),'Start Steam first.')
+        try:
+            install(game)
+            serve(lambda:subprocess.Popen([steam,*FLAGS],cwd=steam.parent),notify)
+        finally:
+            if STATE.exists():
+                notify('restoring')
+                restore(game)
+        return 'restored'
+    finally:
+        if lock:
+            k.CloseHandle(lock)
 
 if __name__=='__main__':
-    try:
-        main()
-    except (Exception,KeyboardInterrupt) as e:
-        print('STOP:',e,'\nAfter closing the game, use Restore.cmd if necessary.')
-        sys.exit(1)
+    print(run('check' if '--check' in sys.argv else 'restore' if '--restore' in sys.argv else 'play'))

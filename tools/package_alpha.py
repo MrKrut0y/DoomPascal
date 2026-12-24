@@ -10,10 +10,10 @@ def checksum(f):
 
 b=Path('build')
 run(sys.executable,'tools/build.py','portable')
-run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onedir','--name','Pascal',
-    '--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/pascal.py')
-dist=Path('dist/Pascal')
-core=dist/'_internal'
+dist=Path('dist/DoomPascal')
+dist.mkdir(parents=True,exist_ok=True)
+core=b/'payload'
+core.mkdir(exist_ok=True)
 copy(b/'portable/vulkan-1.dll',core/'proxy.dll')
 (core/'loader.sha256').write_text(checksum(b/'portable/vulkan-1_real.dll'))
 (core/'proxy.sha256').write_text(checksum(core/'proxy.dll'))
@@ -35,12 +35,24 @@ for name,path in {
     'MIT':b/'Vulkan-Headers-1.4.312/LICENSES/MIT.txt'
 }.items():
     copy(path,licenses/(name+'.txt'))
-for action,arg in [('Play',''),('Restore','--restore'),('Check','--check')]:
-    (dist/(action+'.cmd')).write_text('@echo off\n"%~dp0Pascal.exe" '+arg+'\npause\n',encoding='ascii')
-copy('ALPHA.md',dist/'README.txt')
-for f in dist.rglob('*'):
-    assert f.suffix.lower() not in {'.spv','.spvasm','.request','.output','.log','.dmp','.cfg'}
-    assert f.name.lower() not in {'vulkan-1_real.dll','vulkan-1.dll','doomtheDarkAges.exe'.lower(),'idtechlauncher.exe'}
+for name in ('README.md','README.ru.md'):
+    copy(name,dist/name)
+(dist/'evidence').mkdir(exist_ok=True)
+copy('evidence/gameplay.png',dist/'evidence/gameplay.png')
+assets=['proxy.dll','proxy.sha256','loader.sha256']+['spvtools/spirv-'+n+'.exe' for n in ('dis','as','val')]
+bundle=[]
+for rel in assets:
+    bundle+=['--add-data',str(core/rel)+';'+str(Path(rel).parent)]
 assert (core/'proxy.dll').stat().st_size<3000000
-shutil.make_archive('DoomPascal-alpha1','zip','dist','Pascal')
-print('ZIP SHA256',checksum(Path('DoomPascal-alpha1.zip')))
+run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console',
+    '--name','DoomPascal','--distpath',dist,'--specpath','.',
+    '--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
+# Package only the reviewed files, even on a rebuild in a used directory.
+from zipfile import ZipFile,ZIP_DEFLATED
+archive=Path('DoomPascal-0.2.0.zip')
+with ZipFile(archive,'w',ZIP_DEFLATED) as z:
+    for name in ['DoomPascal.exe','README.md','README.ru.md','evidence/gameplay.png']:
+        z.write(dist/name,'DoomPascal/'+name)
+    for name in ('Python','PyInstaller','SPIRV-Tools','SPIRV-Headers','Vulkan-Headers','Apache-2.0','MIT'):
+        z.write(licenses/(name+'.txt'),'DoomPascal/licenses/'+name+'.txt')
+print('ZIP SHA256',checksum(archive))

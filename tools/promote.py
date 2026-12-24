@@ -7,7 +7,8 @@ import re,subprocess,collections,hashlib,json
 tools=Path('build/spvtools')
 env='vulkan1.4'
 def call(tool,*args):
-    return subprocess.run([tools/f'spirv-{tool}.exe',*args],capture_output=True,check=True,text=True,timeout=30).stdout
+    return subprocess.run([tools/f'spirv-{tool}.exe',*args],capture_output=True,check=True,text=True,timeout=30,
+                          creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)).stdout
 def validate(f):
     call('val','--target-env',env,'--scalar-block-layout',f)
 def dis(f):

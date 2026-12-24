@@ -12,7 +12,7 @@ static bool translate(const uint32_t *input,size_t bytes,std::vector<uint32_t>& 
     wchar_t root[MAX_PATH]{};
     DWORD len=GetEnvironmentVariableW(L"LOCALAPPDATA",root,MAX_PATH);
     if(!len || len>MAX_PATH-90)return false;
-    std::wstring queuePath=std::wstring(root)+L"\\DoomPascalAlpha1\\build\\channel\\";
+    std::wstring queuePath=std::wstring(root)+L"\\DoomPascalAlpha1\\build\\channel-v2\\";
 #else
     if(id>=400)return false;
 #endif
@@ -27,7 +27,7 @@ static bool translate(const uint32_t *input,size_t bytes,std::vector<uint32_t>& 
     auto start=GetTickCount64();
     while(GetTickCount64()-start<45000){
         if(GetFileAttributesW(fail.c_str())!=INVALID_FILE_ATTRIBUTES)return false;
-        if(GetFileAttributesW(out.c_str())==INVALID_FILE_ATTRIBUTES){Sleep(15);continue;}
+        if(GetFileAttributesW(out.c_str())==INVALID_FILE_ATTRIBUTES){Sleep(5);continue;}
         h=CreateFileW(out.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(h==INVALID_HANDLE_VALUE){
             if(GetLastError()==ERROR_SHARING_VIOLATION || GetLastError()==ERROR_ACCESS_DENIED){Sleep(15);continue;}
