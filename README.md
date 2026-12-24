@@ -2,11 +2,15 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti. Both tests came back positive.
 
-**Gameplay reached on Windows with the research build.** The tester loaded a campaign level at 1920×1080 output on Low. One screenshot shows 57 FPS and 17.3 ms. Internal render resolution, average FPS and lows are unknown. The tester reports flickering in menus and cutscenes. Steam recorded an access violation (0xC0000005) after 23 min 36 s. The cause is unknown.
+**[Download Alpha 1 for Windows x64](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases/tag/v0.1.0-alpha.1)** · [Setup and recovery](ALPHA.md)
+
+**Campaign gameplay confirmed on the portable alpha.** Tested on one GTX 1080 Ti with Steam build 27066359 and driver 582.78. A 126-second gameplay segment on the Handheld PC preset averaged about 65 FPS by the in-game frame counter (1920×1080, TAA, resolution scaling and frame generation off). This is one playthrough sample. Performance in other levels is unknown.
+
+**Known issues:** flickering in menus and cutscenes. Avoid DLSS on Pascal. The tester reported a crash when selecting DLSS on the earlier research build. Back up saves and use a spare slot.
 
 > Кто-то запустил DOOM на тесте на беременность. Я запустил DOOM: The Dark Ages на GTX 1080 Ti. Оба теста положительные.
 
-**Русский** — на GTX 1080 Ti загружен уровень кампании. На одном кадре при выводе Full HD и низком пресете видно 57 FPS. Есть мерцание в меню и роликах, зафиксирован аварийный выход. [Переносимая альфа](ALPHA.md) · [Как тестировать и записать видео](TESTING-RU.md) · [Исследовательская сборка](BUILD-RU.md).
+**Русский** — [скачать Alpha 1](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases/tag/v0.1.0-alpha.1). Выберите архив DoomPascal-alpha1.zip, распакуйте целиком и запустите Steam. Выполните Check.cmd, затем Play.cmd. В кампании на GTX 1080 Ti с пресетом «Портативный ПК» при 1920×1080 получили около 65 FPS на отрезке в 126 секунд. Возможны мерцание в меню и роликах и вылет при выборе DLSS. [Инструкция](ALPHA.md) · [Тестирование](TESTING-RU.md).
 
 ![Main menu, left portion of the game window](evidence/menu-proof.jpg)
 
@@ -30,7 +34,7 @@ On 24 December 2026, Steam tracked the first game process (20244) for 234 second
 
 The first two [Vulkan traces summarized](evidence/pipeline-metrics.json) with [metrics.py](tools/metrics.py) show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
 
-The research gameplay run (10136) recorded no rejected shaders but ended abnormally. The [portable alpha menu test](evidence/alpha-menu.jpg) (21784) started with an empty cache. All 386 live outputs matched the SHA-256 digests of previously checked conversions. Steam reported exit 0 and the original DLLs and launcher configuration were verified after restoration. Gameplay with this package remains untested. Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). Queue files accumulate across launches in this alpha.
+The research gameplay run (10136) recorded no rejected shaders but ended abnormally. The [portable alpha menu test](evidence/alpha-menu.jpg) (21784) started with an empty cache. All 386 live outputs matched the SHA-256 digests of previously checked conversions. Steam reported exit 0 and the original DLLs and launcher configuration were verified after restoration. A subsequent run reached campaign gameplay. In the recording, the counter advanced from 6,813 at 00:18 to 15,031 at 02:24. Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). Queue files accumulate across launches in this alpha.
 
 ## How it works
 

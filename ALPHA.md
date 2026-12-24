@@ -2,8 +2,8 @@
 
 Experimental offline compatibility mod for Windows x64 and Steam build 27066359.
 Target system: GTX 1080 Ti, NVIDIA 582.78. Other drivers and loaders may fail the preflight check.
-The research build reached gameplay. This portable build needs separate testing.
-Flickering in menus and cutscenes and a crash were reported with the research build.
+The portable build reached campaign gameplay on one test machine.
+Menus and cutscenes may flicker. Avoid DLSS. Selecting it has caused a crash on Pascal.
 No campaign completion or stable performance guarantee. Use a spare save and back up saves.
 
 1. Extract the entire ZIP into a short writable path outside the Steam game directory.
