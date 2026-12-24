@@ -1,10 +1,20 @@
 # DOOM The Dark Ages on GTX 1080 Ti
 
+> Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti. Both tests came back positive.
+
 **Main menu and graphics settings confirmed on Windows.** This experimental Vulkan compatibility project reached the menu twice on one Pascal machine. The second run was visually verified and exited normally after 5 min 27 s. Campaign loading, in-game lighting, performance and long-term stability remain untested.
+
+> Кто-то запустил DOOM на тесте на беременность. Я запустил DOOM: The Dark Ages на GTX 1080 Ti. Оба теста положительные.
 
 **Русский** — на GTX 1080 Ti подтверждены главное меню и настройки изображения. Два запуска на одном ПК, оба завершились штатно. Кампанию не проверяли. Опубликованы исходники для исследования. Для сборки нужны собственные локальные данные. [Инструкция и ограничения](BUILD-RU.md).
 
 ![Main menu, left portion of the game window](evidence/menu-proof.jpg)
+
+## Inspiration and credits
+
+I used **GPT Astra 6.3** throughout this project, from researching Vulkan compatibility and writing the code to working through crash logs, testing and documenting the results.
+
+Special thanks to [jase212007](https://github.com/jase212007) for [Thanos Wrapper](https://github.com/jase212007/Thanos_wrapper). Seeing *Indiana Jones and the Great Circle* get a shot on a GTX 1050 Ti made me wonder what my 1080 Ti could do. I studied how Thanos intercepts Vulkan calls and reports GPU features. That gave me a starting point for a separate DOOM proxy and SPIR-V translator.
 
 ## What was tested
 
