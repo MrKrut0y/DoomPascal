@@ -1,0 +1,52 @@
+[
+  {
+    "pid": 20244,
+    "tick": 86089046,
+    "cache": 349,
+    "swapchains": [],
+    "runtime": 37,
+    "shader": {
+      "0": 1085
+    },
+    "graphics": {
+      "0": 1146
+    },
+    "compute": {
+      "0": 424
+    },
+    "rt": {
+      "1000268002": 1
+    },
+    "deferred": {
+      "0": 1
+    },
+    "present": {},
+    "rejected": 0,
+    "controlled_end": false
+  },
+  {
+    "pid": 4024,
+    "tick": 92001656,
+    "cache": 349,
+    "swapchains": [],
+    "runtime": 37,
+    "shader": {
+      "0": 1085
+    },
+    "graphics": {
+      "0": 1146
+    },
+    "compute": {
+      "0": 424
+    },
+    "rt": {
+      "1000268002": 1
+    },
+    "deferred": {
+      "0": 1
+    },
+    "present": {},
+    "rejected": 0,
+    "controlled_end": false
+  }
+]

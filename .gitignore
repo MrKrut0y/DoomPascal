@@ -1,0 +1,16 @@
+/build/
+/originals/
+/logs/
+/Thanos_wrapper-main/
+/*.json
+/evidence/steam.txt
+/evidence/*.dmp
+*.dll
+*.exe
+*.spv
+*.zip
+*.log
+*.pdb
+*.dmp
+__pycache__/
+*.pyc
