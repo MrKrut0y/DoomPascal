@@ -30,6 +30,7 @@ struct Info {
     }
     bool raster() const {return !std::strcmp(status(),"rt_off");}
     bool native() const {return !std::strcmp(status(),"rt_performance");}
+    bool nativeOff() const {return native() && props.apiVersion>=VK_API_VERSION_1_3;}
     bool eligible() const {return !std::strcmp(status(),"candidate");}
 };
 

@@ -56,7 +56,7 @@ def locate():
 def busy():
     return bool(processes() & {n.lower() for n in EXES})
 
-LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd'}
+LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd','rt_off_native':'off-native'}
 
 def inspect(game,verified=None,profile='pascal'):
     for name, expected in {**EXES,CFG:ORIGINAL}.items():
@@ -235,7 +235,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                                 memory_hits=warm,file_hits=cached,requests=total,errors=errors,
                                 processed=warm+total,last_shader_seconds=round(last_change,3),
                                 session_seconds=round(now-start,3))
-                    report['shader_pass']='rt_off' if tr.raster else 'base'
+                    report['shader_pass']=('rt_off_native' if tr.keep_fp16 else 'rt_off') if tr.raster else 'base'
                     report['profile']=stats.finish()
                     if tr.raster:report['skipped']=stats.off_counts()
                     payload=json.dumps(report,indent=2).encode()
@@ -281,7 +281,10 @@ def native_session(launch,notify,baseline):
                 raise RuntimeError('Steam did not start the game within 3 minutes.')
             time.sleep(1)
 
-def run(action,notify=lambda *args:None,no_intro=False,baseline=False):
+def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,choose=None):
+    demand(not (baseline and off),'Choose one RT mode.')
+    def probe():
+        return gpucheck.check(ROOT,HOME,off=off,choose=choose if action=='play' and not baseline else None)
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -294,14 +297,14 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False):
         os.chdir(HOME)
         if action=='diagnose':
             notify('probing')
-            gpucheck.check(ROOT,HOME)
+            probe()
             return 'candidate'
         notify('checking')
         steam,game=locate()
         demand(not busy(),'Close DOOM and the game launcher first.')
         if action=='check':
             demand(not STATE.exists(),'Restore the previous session first.')
-            verified,profile,nvidia=gpucheck.check(ROOT,HOME)
+            verified,profile,nvidia=probe()
             demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
             inspect(game,verified,profile)
             print('Steam:',*launch_flags(no_intro,profile=='native_rt'),flush=True)
@@ -313,12 +316,13 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False):
             return 'restored' if had_session else 'clean'
         demand(action=='play','Invalid action')
         demand('steam.exe' in processes(),'Start Steam first.')
-        verified,profile,nvidia=gpucheck.check(ROOT,HOME)
+        verified,profile,nvidia=probe()
+        if profile is None:return 'cancelled'
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         inspect(game,verified,profile)
         if profile=='native_rt':notify('native',baseline)
         else:
-            if profile=='rt_off':notify('off')
+            if profile in ('rt_off','rt_off_native'):notify('off')
             prepare(profile)
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:

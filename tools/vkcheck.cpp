@@ -44,6 +44,7 @@ int main(){
         if(p.vendorID==0x10de)std::printf(" (%u.%02u)",p.driverVersion>>22,(p.driverVersion>>14)&255);
         std::printf("\nRT_pipeline=%d AS=%d deferred=%d address=%d swapchain=%d ray_query=%d FP16=%d mesh_NV=%d\nstatus=%s\n",
             c.pipeline,c.accel,c.deferred,c.address,c.swap,c.query,c.fp16,c.mesh,c.status());
+        if(c.nativeOff())std::puts("rt_off_available=1");
         candidate|=c.eligible() || c.native() || c.raster();
     }
     vkDestroyInstance(instance,nullptr);

@@ -37,6 +37,13 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     p.restore(game)
     assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
     print("PASS RT Off DLL, original config and rollback")
+    for nvidia in (True,False):
+        p.install(game,profile='rt_off_native',nvidia=nvidia)
+        assert p.digest(game/p.CFG)==p.ORIGINAL
+        assert p.digest(game/p.DLL)==p.digest(p.ROOT/'off-native.dll')
+        p.restore(game)
+        assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    print("PASS native RT Off install and rollback on RTX and Radeon")
     p.install(game,profile='native_rt')
     assert p.digest(game/p.CFG)==p.ORIGINAL
     assert p.digest(game/p.DLL)==p.digest(p.ROOT/'native.dll')

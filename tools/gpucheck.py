@@ -35,7 +35,7 @@ exit 0"""
     return result.returncode==0
 
 def exports_ok(root,path,profile):
-    if profile=='rt_off':
+    if profile in ('rt_off','rt_off_native'):
         names=(root/'vk13.txt').read_text(encoding='ascii').splitlines()
     else:
         names=(root/'loader-exports.txt').read_text(encoding='ascii').splitlines()[2:]
@@ -57,7 +57,7 @@ def verify(root,system,log):
         log.append('loader_trust=verified_signature')
     return actual
 
-def check(root,home):
+def check(root,home,off=False,choose=None):
     lines=['DoomPascal '+VERSION]
     report=home/'evidence'/REPORT
     ok=False
@@ -67,7 +67,7 @@ def check(root,home):
         probe=subprocess.run([root/'vkcheck.exe'],cwd=root,capture_output=True,
                              timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
         for line in probe.stdout.decode('ascii','replace').splitlines():
-            if line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','instance_error=')):
+            if line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','rt_off_available=','instance_error=')):
                 lines.append(line[:512])
         if probe.returncode not in (0,20):
             lines.append('probe_error='+str(probe.returncode))
@@ -77,23 +77,33 @@ def check(root,home):
         profile=next((p for status,p in profiles.items() if 'status='+status in lines),None)
         if probe.returncode!=0 or not profile:
             raise RuntimeError('No eligible GPU found.')
+        card=''
+        available=False
+        for i,line in enumerate(lines):
+            if line.startswith('GPU '):card=line
+            if line.startswith('status=') and profiles.get(line[7:])==profile:
+                available=profile=='native_rt' and lines[i+1:i+2]==['rt_off_available=1']
+                break
+        if available and not off and choose is not None:
+            off=choose()
+            if off is None:
+                lines.append('selection=cancelled')
+                return expected,None,False
+        if off and profile!='rt_off':
+            if not available:raise RuntimeError('RT Off requires a compatible GPU with Vulkan 1.3.')
+            profile='rt_off_native'
         lines.append('profile='+profile)
         exports=exports_ok(root,system/'vulkan-1.dll',profile)
         lines.append('loader_exports='+('pass' if exports else 'incomplete'))
         if not exports:
             raise RuntimeError('Missing Vulkan loader exports.')
         ok=True
-        # Match the first eligible card for this profile, not an unrelated adapter.
-        card=''
-        for line in lines:
-            if line.startswith('GPU '):card=line
-            if line.startswith('status=') and profiles.get(line[7:])==profile:break
         return expected,profile,'| PCI 10de:' in card
     except (OSError,subprocess.SubprocessError) as e:
         lines.append('check_error='+type(e).__name__)
         raise RuntimeError('Vulkan GPU check failed.') from e
     finally:
-        lines.append('preflight='+('candidate' if ok else 'blocked'))
+        lines.append('preflight='+('cancelled' if 'selection=cancelled' in lines else 'candidate' if ok else 'blocked'))
         print('\n'.join(lines),flush=True)
         report.parent.mkdir(exist_ok=True,parents=True)
         temp=report.with_suffix('.tmp')

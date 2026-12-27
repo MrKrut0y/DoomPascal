@@ -16,6 +16,8 @@ core=b/'payload'
 core.mkdir(exist_ok=True)
 copy(b/'portable/vulkan-1.dll',core/'proxy.dll')
 copy(b/'amd.dll',core/'amd.dll')
+copy(b/'off-native.dll',core/'off-native.dll')
+(core/'off-native.sha256').write_text(checksum(core/'off-native.dll'))
 copy('tools/vk13.txt',core/'vk13.txt')
 (core/'amd.sha256').write_text(checksum(core/'amd.dll'))
 copy(b/'native.dll',core/'native.dll')
@@ -46,7 +48,7 @@ for name in ('README.md','README.ru.md'):
     copy(name,dist/name)
 (dist/'evidence').mkdir(exist_ok=True)
 copy('evidence/gameplay.png',dist/'evidence/gameplay.png')
-assets=['amd.dll','amd.sha256','vk13.txt','native.dll','native.sha256','vkcheck.exe','loader-exports.txt','proxy.dll','proxy.sha256','loader.sha256']+['spvtools/spirv-'+n+'.exe' for n in ('dis','as','val')]
+assets=['off-native.dll','off-native.sha256','amd.dll','amd.sha256','vk13.txt','native.dll','native.sha256','vkcheck.exe','loader-exports.txt','proxy.dll','proxy.sha256','loader.sha256']+['spvtools/spirv-'+n+'.exe' for n in ('dis','as','val')]
 bundle=[]
 for rel in assets:
     bundle+=['--add-data',str(core/rel)+';'+str(Path(rel).parent)]

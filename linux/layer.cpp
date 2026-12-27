@@ -47,6 +47,8 @@ template<class T> T lookup(std::map<void*,T>& map,void *handle){
 #include "off.hpp"
 namespace dp {
 const char *env(const char *name){auto p=getenv(name);return p?p:"";}
+bool nativeOff(){return !strcmp(env("DOOMPASCAL_PROFILE"),"rt_off_native");}
+bool offRequested(){return nativeOff() || !strcmp(env("DOOMPASCAL_PROFILE"),"rt_off");}
 int identify(const char *text){
     if(!text)return 0;
     auto sep=strrchr(text,'\\');if(sep)text=sep+1;
@@ -58,7 +60,7 @@ int identify(const char *text){
 int role(const VkInstanceCreateInfo* info){
     if(info->pApplicationInfo && info->pApplicationInfo->pApplicationName &&
        !strcmp(info->pApplicationInfo->pApplicationName,"DoomPascal-probe") &&
-       !strcmp(env("DOOMPASCAL_PROFILE"),"rt_off"))return 1;
+       offRequested())return 1;
     int r=info->pApplicationInfo?identify(info->pApplicationInfo->pApplicationName):0;
     if(!r){
         FILE *f=fopen("/proc/self/cmdline","rb");
@@ -88,6 +90,7 @@ Mode select(const Instance& i,VkPhysicalDevice gpu){
         if(!strcmp(mode,"baseline"))return baseline;
     }
 #endif
+    if(c.nativeOff() && nativeOff())return off;
     if(c.raster() && !strcmp(mode,"rt_off"))return off;
     if(c.eligible() && !strcmp(mode,"pascal"))return pascal;
     if(i.role==1 && c.native()){
@@ -144,7 +147,7 @@ VkResult extensions(VkPhysicalDevice gpu,const char* layer,uint32_t* count,VkExt
     r=ctx.extensions(gpu,nullptr,&n,list.data());if(r!=VK_SUCCESS)return r;
     for(auto name:{"VK_KHR_ray_query","VK_NV_mesh_shader","VK_KHR_ray_tracing_pipeline","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations","VK_KHR_pipeline_library"}){
         if(mode==pascal && strcmp(name,"VK_KHR_ray_query") && strcmp(name,"VK_NV_mesh_shader"))continue;
-        if(mode==pascal && ctx.role!=2 && !strcmp(name,"VK_NV_mesh_shader"))continue;
+        if(((mode==pascal && ctx.role!=2) || nativeOff()) && !strcmp(name,"VK_NV_mesh_shader"))continue;
         bool has=false;
         for(uint32_t k=0;k<n;k++)if(!strcmp(name,list[k].extensionName))has=true;
         if(!has){strcpy(list[n].extensionName,name);list[n++].specVersion=!strcmp(name,"VK_KHR_acceleration_structure")?13:1;}
@@ -193,12 +196,14 @@ struct Plan{
             return raster && (tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR ||
                 tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR ||
                 tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR ||
+                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR ||
+                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT ||
                 tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV);
         };
         for(unsigned j=0;j<c.enabledExtensionCount;j++){
             auto s=c.ppEnabledExtensionNames[j];
-            if(!strcmp(s,"VK_KHR_ray_query") || (raster && lab::drop(s)))continue;
-            if(!strcmp(s,"VK_NV_mesh_shader"))return false;
+            if(!strcmp(s,"VK_KHR_ray_query") || (raster && lab::drop(s,nativeOff())))continue;
+            if(!nativeOff() && !strcmp(s,"VK_NV_mesh_shader"))return false;
             names.push_back(s);
         }
         c.ppEnabledExtensionNames=names.data();c.enabledExtensionCount=names.size();
@@ -218,9 +223,9 @@ struct Plan{
             if(!len){fprintf(stderr,"DoomPascal: unknown Vulkan feature prefix %u\n",unsigned(n->sType));return false;}
             blocks.emplace_back(new std::max_align_t[(len+sizeof(std::max_align_t)-1)/sizeof(std::max_align_t)]);
             auto p=(VkBaseInStructure*)memcpy(blocks.back().get(),n,len);
-            if(p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
+            if(!nativeOff() && p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
                 ((VkPhysicalDeviceVulkan12Features*)p)->shaderFloat16=VK_FALSE;
-            if(p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES)
+            if(!nativeOff() && p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES)
                 ((VkPhysicalDeviceShaderFloat16Int8Features*)p)->shaderFloat16=VK_FALSE;
             *tail=p;tail=&p->pNext;
         }
@@ -237,6 +242,7 @@ VkResult createDevice(VkPhysicalDevice gpu,const VkDeviceCreateInfo *info,const 
     auto get=link->pfnNextGetDeviceProcAddr;
     if(!fn || !get)return VK_ERROR_INITIALIZATION_FAILED;
     auto mode=select(ctx,gpu);
+    if(ctx.role==1 && nativeOff() && mode!=off)return VK_ERROR_FEATURE_NOT_PRESENT;
     node->u.pLayerInfo=link->pNext;
     auto copy=*info;Plan plan;
     if((mode==pascal || mode==off) && !plan.apply(copy,mode==off))return VK_ERROR_FEATURE_NOT_PRESENT;
@@ -269,7 +275,7 @@ bool needsConversion(const VkShaderModuleCreateInfo& info,bool raster){
     for(size_t j=5;j<info.codeSize/4;){
         unsigned n=w[j]>>16,op=w[j]&65535;
         if(!n || n>info.codeSize/4-j || op==14)return false;
-        if(op==17 && n==2 && (w[j+1]==9 || w[j+1]==4472 || (raster && w[j+1]==4479)))return true;
+        if(op==17 && n==2 && ((w[j+1]==9 && !nativeOff()) || w[j+1]==4472 || (raster && w[j+1]==4479)))return true;
         j+=n;
     }
     return false;
@@ -307,7 +313,7 @@ bool convert(const VkShaderModuleCreateInfo& info,std::vector<uint32_t>& out){
 VkResult shader(VkDevice d,const VkShaderModuleCreateInfo *info,const VkAllocationCallbacks *a,VkShaderModule* out)try{
     auto ctx=lookup(devices,d);
     if(!ctx.shader)return VK_ERROR_INITIALIZATION_FAILED;
-    if(ctx.mode==pass || !info || info->flags || info->pNext)return ctx.shader(d,info,a,out);
+    if(ctx.mode==pass || !info || (ctx.mode!=off && (info->flags || info->pNext)))return ctx.shader(d,info,a,out);
     ++seen;
     std::vector<uint32_t> words;
     if(ctx.mode==off && lab::rayStage(info)){
@@ -367,7 +373,7 @@ PFN_vkVoidFunction gipa(VkInstance i,const char *name){
     ENTRY(vkCreateDevice,createDevice)
     if(auto p=deviceProc(name))return p;
     auto ctx=lookup(instances,i);
-    if(ctx.role && !strcmp(env("DOOMPASCAL_PROFILE"),"rt_off"))if(auto v=amdRoute(name))return v;
+    if(ctx.role && offRequested())if(auto v=amdRoute(name))return v;
     auto p=ctx.get?ctx.get(i,name):nullptr;
     if(p)if(auto v=physicalProc(name))return v;
     return p;

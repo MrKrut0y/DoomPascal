@@ -91,7 +91,11 @@ static bool testGPU(VkPhysicalDevice gpu){
 #ifdef AMD_LAB_FIXTURE
     if(capture())return info.queried && info.props.vendorID==0x1002 && !info.pipeline && !info.accel && info.address;
 #endif
+#ifdef NATIVE_OFF
+    return info.nativeOff();
+#else
     return info.raster();
+#endif
 #else
     return info.eligible();
 #endif
@@ -122,7 +126,10 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
 #endif
             if(has(list.data(),n,name)) continue;
 #ifdef AMD_RASTER
-            // The engine also requires the mesh extension during its initial RT check.
+            // On RT-capable cards keep the actual extension list for mesh shaders.
+#ifdef NATIVE_OFF
+            if(!strcmp(name,"VK_NV_mesh_shader"))continue;
+#endif
 #else
             if(capture() && !MESH_CHECK && !strcmp(name,"VK_NV_mesh_shader")) continue;
 #endif
@@ -157,6 +164,10 @@ static bool shader(const uint32_t *words,size_t bytes){
     }
     record("SPV hash=%08x bytes=%zu stage=%u RayQuery=%u RT=%u Float16=%u Mesh=%u",hash,bytes,stage,rq,rt,fp,mesh);
 #ifdef AMD_RASTER
+#ifdef NATIVE_OFF
+    // Keep native half precision and mesh support on capable devices.
+    fp=mesh=0;
+#endif
     if(capture() && (fp || rq || mesh || rt)){
 #else
     if(capture() && (fp || rq || mesh)){

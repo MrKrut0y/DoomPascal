@@ -162,6 +162,9 @@ def probe(env,compile_rt):
                       text=True,capture_output=True,timeout=45,env=env)
     if cp.returncode:
         raise RuntimeError('Vulkan probe failed (%d) %s'%(cp.returncode,cp.stderr[-320:]))
+    if compile_rt and env.get('DOOMPASCAL_PROFILE')=='rt_off_native':
+        if 'DoomPascal: RT Off stages=1 ' not in cp.stderr:
+            raise RuntimeError('RT Off layer did not replace the test RT shader.')
     return json.loads(cp.stdout)
 
 def eligible(dev):
@@ -197,14 +200,16 @@ def run(args):
         print(json.dumps(scan(args[0]=='--compile')))
         return 0
     options=set()
-    while args and args[0] in ('--no-intro','--rt-baseline'):
+    while args and args[0] in ('--no-intro','--rt-baseline','--rt-off'):
         options.add(args[0])
         args=args[1:]
     skip='--no-intro' in options
     baseline='--rt-baseline' in options
+    off='--rt-off' in options
+    if baseline and off:raise RuntimeError('Choose either --rt-off or --rt-baseline.')
     diagnostic=not args or args==['--diagnose']
     if not diagnostic and not (args[0]=='--' and len(args)>1):
-        print('Usage: python3 doompascal.py [--diagnose | [--no-intro] [--rt-baseline] -- %command%]')
+        print('Usage: python3 doompascal.py [--diagnose | [--no-intro] [--rt-off | --rt-baseline] -- %command%]')
         return 2
     if sys.platform!='linux':raise RuntimeError('Use DoomPascal.exe on Windows.')
     if any(os.getenv(k) for k in ('RADV_FORCE_FAMILY','AMD_FORCE_FAMILY','RADV_NULL_DEVICE')):
@@ -219,13 +224,17 @@ def run(args):
         print('No compatible GPU. RT Off needs a discrete NVIDIA or AMD GPU with Vulkan 1.3, buffer device address and swapchain. See Vulkan features above.')
         return 1
     profile,dev=choice
+    if off and profile!='rt_off':
+        if profile!='native_rt' or tuple(map(int,dev['api'].split('.')[:2]))<(1,3):
+            raise RuntimeError('RT Off needs a compatible GPU with Vulkan 1.3.')
+        profile='rt_off_native'
     if baseline:
         if profile!='native_rt':raise RuntimeError('Baseline requires native RT Performance support.')
         profile='baseline'
     # A layer-enabled RT Off probe must advertise the replacement pipeline.
     # Test only a private shader. Never retry a game process after a failure.
     def preflight(mode):
-        if mode in ('pascal','rt_off'):
+        if mode in ('pascal','rt_off','rt_off_native'):
             import worker
             worker.check(mode)
         env=configure(mode,dev,os.environ)
@@ -242,21 +251,21 @@ def run(args):
         raise RuntimeError('Pipeline test failed. Check the driver and Vulkan layer path.')
     try:env=preflight(profile)
     except (RuntimeError,subprocess.TimeoutExpired) as exc:
-        if profile!='rt_off' or not target(dev):raise
+        if off or profile!='rt_off' or not target(dev):raise
         print('RT Off preflight:',exc,'Trying RADV software RT.',flush=True)
         profile='linux_radv'
         env=preflight(profile)
     print('profile='+profile+' | '+dev['name']+' | Gameplay unverified.',flush=True)
     if diagnostic:return 0
     cmd=list(args[1:])
-    if profile in ('linux_radv','pascal','rt_off'):
+    if profile in ('linux_radv','pascal','rt_off','rt_off_native'):
         flags=[('+r_allowRayTracingOnOlderGPUs','1'),('+r_rayTraceOpaqueUseRayQueries','0'),
                ('+r_irradianceVolume','0'),('+r_raytracedReflections','0')]
-        if profile in ('pascal','rt_off'):flags.append(('+r_skipImageDiscards','1'))
+        if profile in ('pascal','rt_off','rt_off_native'):flags.append(('+r_skipImageDiscards','1'))
         for key,val in flags:
             if key not in cmd:cmd.extend([key,val])
     if skip and '+com_skipIntroVideo' not in cmd:cmd.extend(['+com_skipIntroVideo','1'])
-    if profile in ('pascal','rt_off'):
+    if profile in ('pascal','rt_off','rt_off_native'):
         import worker
         return worker.launch(cmd,env)
     os.execvpe(cmd[0],cmd,env)

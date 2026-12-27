@@ -40,7 +40,15 @@ with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             assert p.promote.env==('vulkan1.3' if amd else 'vulkan1.4')
             assert not p.tr.known
             p.tr.known['dummy']={}
-        assert install.call_count==5
+        for nv in (False,True):
+            check.return_value=('trusted','rt_off_native',nv)
+            assert p.run('play',no_intro=True,off=True)=='restored'
+            install.assert_called_with(home,'trusted','rt_off_native',nv)
+            assert proc.call_args.args[0][1:]==p.launch_flags(True,False)
+            assert p.tr.keep_fp16
+        check.return_value=('trusted',None,False)
+        assert p.run('play',choose=lambda:None)=='cancelled'
+        assert install.call_count==7
     finally:
         os.chdir(orig)
 print('PASS automatic profile routing, flags and cache isolation')

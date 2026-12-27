@@ -17,19 +17,26 @@ source=Path(sys._MEIPASS)/'tools' if hasattr(sys,'_MEIPASS') else Path(__file__)
 version=hashlib.sha256((source/'promote.py').read_bytes()+(source/'batch.py').read_bytes()).hexdigest()
 pascal_version=version
 raster=False
+keep_fp16=False
 logfile=Path('evidence/local.jsonl')
 
 def select(profile):
     # The launcher holds the session mutex. Choose before starting worker threads.
-    global raster,version,analyze,target,logfile
-    if profile not in ('pascal','rt_off'):raise ValueError(profile)
+    global raster,keep_fp16,version,analyze,target,logfile
+    if profile not in ('pascal','rt_off','rt_off_native'):raise ValueError(profile)
     known.clear()
-    raster=profile=='rt_off'
+    keep_fp16=profile=='rt_off_native'
+    raster=keep_fp16 or profile=='rt_off'
     promote.env='vulkan1.3' if raster else 'vulkan1.4'
     analyze=amd_batch.analyze if raster else batch.analyze
     target=Path('build/amd2' if raster else 'build/batch')
     logfile=Path('evidence/amd2.jsonl' if raster else 'evidence/local.jsonl')
     version=hashlib.sha256(pascal_version.encode()+(source/'amd_batch.py').read_bytes()).hexdigest() if raster else pascal_version
+
+    if keep_fp16:
+        target=Path('build/off-native')
+        logfile=Path('evidence/off-native.jsonl')
+        version+='-native'
 
 def publish(path,data):
     partial=path.with_suffix('.part')
@@ -53,7 +60,7 @@ def convert(path,raw,sha):
         if hashlib.sha256(data).hexdigest()==previous['converted_sha256']:
             publish(path.with_suffix('.output'),data)
             return dict(previous,cached=True)
-    row=analyze(src)
+    row=analyze(src,keep_fp16=True,target=target) if keep_fp16 else analyze(src)
     row['version']=version
     if row['validation']!='PASS':
         publish(path.with_suffix('.failed'),b'unsupported')

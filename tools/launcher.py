@@ -14,6 +14,7 @@ def text(en, ru):
 
 
 MESSAGES = {
+    'cancelled': text('Launch cancelled.', 'Запуск отменён.'),
     'candidate': text('GPU meets the initial requirements. Gameplay is unverified.',
                       'Карта прошла предварительную проверку. Совместимость в игре требует теста.'),
     'probing': text('Checking Vulkan and GPUs...', 'Проверка Vulkan и видеокарт...'),
@@ -26,6 +27,7 @@ MESSAGES = {
 }
 
 ERRORS = {
+    'RT Off requires a compatible GPU with Vulkan 1.3.': 'Для RT Off нужна совместимая видеокарта с Vulkan 1.3.',
     'Start Steam first.': 'Сначала запустите Steam.',
     'Another launcher is running.': 'Другой экземпляр лаунчера уже запущен.',
     'Close DOOM and the game launcher first.': 'Сначала закройте DOOM и лаунчер игры.',
@@ -76,6 +78,19 @@ def report(event, *counts):
     print(('\n' if event == 'restoring' else '') + MESSAGES[event], flush=True)
 
 
+def choose_rt():
+    print(text("Ray tracing mode for this launch\n1  RT Performance (Enter)\n2  RT Off (experimental)\n0  Exit",
+               "Режим трассировки для этого запуска\n1  RT Performance (Enter)\n2  RT Off (экспериментальный)\n0  Выход"))
+    try:
+        while True:
+            key=input('> ').strip() or '1'
+            if key=='0':return None
+            if key in ('1','2'):return key=='2'
+            print(text('Enter 1, 2 or 0.', 'Введите 1, 2 или 0.'))
+    except (EOFError,KeyboardInterrupt):
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
         'Start DOOM through Steam. Checks and recovery are automatic.',
@@ -89,9 +104,13 @@ def main():
                          help=text('Restore files without launching', 'Восстановить файлы без запуска игры'))
     parser.add_argument('--no-intro', action='store_true',
                         help=text('Skip startup videos', 'Пропустить стартовые заставки'))
-    parser.add_argument('--rt-baseline',action='store_true',
+    rt=parser.add_mutually_exclusive_group()
+    rt.add_argument('--rt-off',action='store_true',
+                    help=text('Skip Vulkan ray tracing commands', 'Пропускать команды трассировки Vulkan'))
+    rt.add_argument('--rt-baseline',action='store_true',
                         help=text('Compare with unchanged native RT shaders','Сравнить с исходными RT-шейдерами'))
     args = parser.parse_args()
+    if args.rt_off and args.restore:parser.error('--rt-off cannot be used with --restore')
     if args.rt_baseline and (args.restore or args.diagnose):
         parser.error('--rt-baseline requires --check or play')
     if args.diagnose and args.no_intro:
@@ -100,7 +119,8 @@ def main():
         parser.error('--restore must be used alone')
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
     print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
-    if not sys.argv[1:] and sys.stdin.isatty():
+    interactive=not sys.argv[1:] and sys.stdin.isatty()
+    if interactive:
         print(text("1  Standard launch (Enter)\n2  Skip intros\n0  Exit",
                    "1  Обычный запуск (Enter)\n2  Запуск без заставок\n0  Выход"))
         try:
@@ -118,7 +138,8 @@ def main():
         print(text('Keep this console open until the game exits and the original files are restored.',
                    'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
     try:
-        report(pascal.run(action, report, no_intro=args.no_intro, baseline=args.rt_baseline))
+        report(pascal.run(action, report, no_intro=args.no_intro, baseline=args.rt_baseline,
+                          off=args.rt_off,choose=choose_rt if interactive else None))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason

@@ -51,7 +51,8 @@ int main(){
     fp16=true;
     for(auto id:{0x10de,0x1002}){
         vendor=id;
-        assert(check().native() && !check().eligible());
+        assert(check().native() && check().nativeOff() && !check().eligible());
+        api=VK_API_VERSION_1_2;assert(check().native() && !check().nativeOff());api=VK_API_VERSION_1_3;
         pipeline=false;assert(!check().native());pipeline=true;
         accel=false;assert(!check().native());accel=true;
         native=false;assert(!check().native());native=true;

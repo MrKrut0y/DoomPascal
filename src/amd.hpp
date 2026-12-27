@@ -1,5 +1,5 @@
 #pragma once
-// RT Off compatibility path for devices without an RT pipeline. The CPU-side tokens below never enter a Vulkan driver.
+// RT Off compatibility path for automatic and user-selected raster mode. The CPU-side tokens below never enter a Vulkan driver.
 // There is no traversal. RT-only shader modules are replaced by valid, inert compute modules.
 #ifdef _WIN32
 #define DP_CALL(name,...) ::name(__VA_ARGS__)
@@ -10,12 +10,18 @@ namespace lab {
 constexpr VkShaderStageFlags ray=0x3f00;
 constexpr auto rt=VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
 constexpr auto as=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-static const char *extra[]={"VK_KHR_ray_query","VK_KHR_ray_tracing_pipeline","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations","VK_KHR_pipeline_library"};
-inline bool drop(const char* name){
-    if(!strcmp(name,"VK_NV_ray_tracing_invocation_reorder") || !strcmp(name,"VK_NV_ray_tracing") ||
-       !strcmp(name,"VK_KHR_ray_tracing_maintenance1"))return true;
-    for(auto v:extra)if(!strcmp(name,v))return true;
-    return false;
+#ifdef NATIVE_OFF
+constexpr bool nativeLibrary=true;
+#else
+constexpr bool nativeLibrary=false;
+#endif
+inline bool drop(const char* name,bool keepLibrary=nativeLibrary){
+    // Only the legacy mode advertises a synthetic pipeline library.
+    if(!strcmp(name,"VK_KHR_pipeline_library"))return !keepLibrary;
+    return strstr(name,"_ray_tracing") || strstr(name,"_ray_query") ||
+        strstr(name,"_ray_position_fetch") || strstr(name,"_opacity_micromap") ||
+        strstr(name,"_displacement_micromap") || strstr(name,"_acceleration_structure") ||
+        !strcmp(name,"VK_KHR_deferred_host_operations") || !strcmp(name,"VK_EXT_pipeline_library_group_handles");
 }
 inline void features(void *p){
     for(auto s=(VkBaseOutStructure*)p;s;s=s->pNext){
@@ -48,6 +54,15 @@ struct Device {
     VkPhysicalDeviceSynchronization2Features sync{};
     VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{};
     VkPhysicalDeviceDynamicRenderingFeatures rendering{};
+    VkPhysicalDeviceMeshShaderFeaturesNV nvMesh{};
+    VkPhysicalDeviceMeshShaderFeaturesEXT extMesh{};
+    VkPhysicalDeviceShaderFloat16Int8Features floats{};
+    VkPhysicalDeviceBufferDeviceAddressFeatures addresses{};
+    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT graphicsLib{};
+    VkPhysicalDeviceDescriptorIndexingFeatures indexing{};
+    VkPhysicalDeviceFragmentShadingRateFeaturesKHR shadingRate{};
+    VkPhysicalDeviceShaderClockFeaturesKHR clock{};
+    VkPhysicalDeviceMaintenance4Features maintenance4{};
     VkPhysicalDeviceDedicatedAllocationImageAliasingFeaturesNV aliasing{};
     const char *names[256]{};
     bool prepare(VkDeviceCreateInfo &ci){
@@ -65,6 +80,8 @@ struct Device {
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR:
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV:
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR:
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR:
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT:
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR:continue;
 #define KEEP(tag,x) case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_##tag: if(x.sType)return false;x=*(const decltype(x)*)n;*tail=(VkBaseOutStructure*)&x;break
             KEEP(DEDICATED_ALLOCATION_IMAGE_ALIASING_FEATURES_NV,aliasing);
@@ -75,12 +92,24 @@ struct Device {
             KEEP(SYNCHRONIZATION_2_FEATURES,sync);
             KEEP(SUBGROUP_SIZE_CONTROL_FEATURES,subgroup);
             KEEP(DYNAMIC_RENDERING_FEATURES,rendering);
+            KEEP(MESH_SHADER_FEATURES_NV,nvMesh);
+            KEEP(MESH_SHADER_FEATURES_EXT,extMesh);
+            KEEP(SHADER_FLOAT16_INT8_FEATURES,floats);
+            KEEP(BUFFER_DEVICE_ADDRESS_FEATURES,addresses);
+            KEEP(GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT,graphicsLib);
+            KEEP(DESCRIPTOR_INDEXING_FEATURES,indexing);
+            KEEP(FRAGMENT_SHADING_RATE_FEATURES_KHR,shadingRate);
+            KEEP(SHADER_CLOCK_FEATURES_KHR,clock);
+            KEEP(MAINTENANCE_4_FEATURES,maintenance4);
 #undef KEEP
             default:record("RT Off STOP unknown device feature %d",n->sType);return false;
             }
             tail=&(*tail)->pNext;
         }
-        *tail=nullptr;ci.pNext=head;b.shaderFloat16=VK_FALSE;
+        *tail=nullptr;ci.pNext=head;
+#ifndef NATIVE_OFF
+        b.shaderFloat16=floats.shaderFloat16=VK_FALSE;
+#endif
         return true;
     }
 };

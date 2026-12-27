@@ -47,12 +47,12 @@ def setup(mode='pascal'):
         signature.update((TOOLS/name).read_bytes())
     for name in bins:
         signature.update(call(name,'--version').encode())
-    if mode=='rt_off':
+    if mode in ('rt_off','rt_off_native'):
         import amd_batch
         amd_batch.no_hits=ordered_queries
         amd_batch.call=call
         signature.update((TOOLS/'amd_batch.py').read_bytes())
-        return amd_batch, 'rt-off-'+signature.hexdigest()[:24]
+        return amd_batch, mode+'-'+signature.hexdigest()[:24]
     return batch,signature.hexdigest()[:24]
 
 def cache_home():
@@ -82,7 +82,10 @@ class Server(socketserver.ThreadingUnixStreamServer):
                     return blob[32:]
             src=Path('module-'+digest+'.spv')
             src.write_bytes(data)
-            row=self.batch.analyze(src)
+            if self.store.name.startswith('rt_off_native-'):
+                row=self.batch.analyze(src,keep_fp16=True)
+            else:
+                row=self.batch.analyze(src)
             if row['validation']!='PASS':
                 raise ValueError('SPIR-V validation failed: '+row.get('reason','')[:120])
             result=(Path('build/amd2' if self.batch.__name__=='amd_batch' else 'build/batch')/src.name).read_bytes()
@@ -120,7 +123,7 @@ def session(mode='pascal'):
         if len(os.fsencode(path))>=108:raise RuntimeError('XDG_CACHE_HOME is too long for a Unix socket')
         os.chdir(temp)
         try:
-            Path('build/amd2' if mode=='rt_off' else 'build/batch').mkdir(parents=True)
+            Path('build/amd2' if mode in ('rt_off','rt_off_native') else 'build/batch').mkdir(parents=True)
             with Server(path,batch,store) as server:
                 thread=threading.Thread(target=server.serve_forever,daemon=True)
                 thread.start()

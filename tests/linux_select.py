@@ -25,10 +25,10 @@ assert dp.classify(gpu('8086:0001',True,True)) is None
 assert dp.classify(gpu('1002:67df',False,False))=='linux_radv'
 assert dp.classify(rx)==dp.classify(rtx)=='native_rt'
 dp.ROOT=Path(sys.argv[1]).resolve()
-for cards,flags,expect in (([old],[],'rt_off'),([old,gtx],[],'pascal'),([gtx],[],'pascal'),([gtx,rtx],[],'native_rt'),([rx],['--rt-baseline'],'baseline')):
+for cards,flags,expect in (([rtx],['--rt-off'],'rt_off_native'),([rx],['--rt-off'],'rt_off_native'),([old],[],'rt_off'),([old,gtx],[],'pascal'),([gtx],[],'pascal'),([gtx,rtx],[],'native_rt'),([rx],['--rt-baseline'],'baseline')):
     with patch.dict(os.environ,{'SteamAppId':'3017860','VK_INSTANCE_LAYERS':'third','VK_LAYER_PATH':'/original'},clear=True),patch.object(dp,'probe',side_effect=[cards,[dict(gtx,features=rtx['features'])] if expect=='rt_off' else cards]),patch.object(dp.os,'execvpe') as run,patch.object(worker,'check'),patch.object(worker,'launch') as launch,contextlib.redirect_stdout(io.StringIO()):
         dp.run(flags+['--no-intro','--','/a b/proton','app.exe'])
-        if expect in ('pascal','rt_off'):
+        if expect in ('pascal','rt_off','rt_off_native'):
             cmd,env=launch.call_args.args
             assert '+r_allowRayTracingOnOlderGPUs' in cmd and not run.called
         else:
@@ -37,4 +37,9 @@ for cards,flags,expect in (([old],[],'rt_off'),([old,gtx],[],'pascal'),([gtx],[]
         assert cmd[-2:]==['+com_skipIntroVideo','1'] and cmd[0]=='/a b/proton'
         assert env['DOOMPASCAL_PROFILE']==expect and env['VK_INSTANCE_LAYERS']==dp.LAYER+':third'
         assert env['VK_LAYER_PATH'].endswith(':/original') and not os.environ.get('DOOMPASCAL_PROFILE')
+for gpu,flags in [(rtx,['--rt-off','--rt-baseline']), (gtx,['--rt-off']), (dict(rx,api='1.2.300'),['--rt-off'])]:
+    with patch.dict(os.environ,{'SteamAppId':'3017860'},clear=True),patch.object(dp,'probe',return_value=[gpu]),contextlib.redirect_stdout(io.StringIO()):
+        try:dp.run(flags+['--diagnose'])
+        except RuntimeError as e:assert 'RT Off' in str(e) or 'Choose either' in str(e)
+        else:raise AssertionError('Invalid RT Off request accepted')
 print('PASS Pascal, RTX, Radeon, multi-GPU priority, baseline, user layers and argument boundaries')

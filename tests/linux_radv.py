@@ -4,6 +4,14 @@ import os,sys
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'linux'))
 import doompascal as dp
+for family,pci in [('NAVI21','1002:73a0'),('NAVI31','1002:744c')]:
+    env=dict(os.environ,RADV_FORCE_FAMILY=family,VK_DRIVER_FILES='/usr/share/vulkan/icd.d/radeon_icd.json')
+    before=dp.probe(env,False)[0]
+    assert before['features']['pipeline'] and before['features']['query']
+    env.update(VK_ADD_LAYER_PATH=str(Path(sys.argv[1]).resolve()),DOOMPASCAL_PROFILE='rt_off_native',
+               VK_INSTANCE_LAYERS=dp.LAYER,DOOMPASCAL_PCI=pci)
+    assert dp.probe(env,True)[0]['compiled']
+    print('PASS native RT pipeline replaced on',family)
 for family,pci in [('POLARIS10','1002:67df'),('VEGA10','1002:687f'),('NAVI10','1002:731f')]:
     env=dict(os.environ,RADV_FORCE_FAMILY=family,VK_DRIVER_FILES='/usr/share/vulkan/icd.d/radeon_icd.json')
     before=dp.probe(env,False)[0]

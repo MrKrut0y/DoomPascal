@@ -75,6 +75,7 @@ for mode in selected:
             for sym in pe.DIRECTORY_ENTRY_EXPORT.symbols:
                 if sym.name.decode() not in amd_wrapped:assert sym.forwarder==b'vulkan-1_real.'+sym.name
         amd_build('amd.dll')
+        amd_build('off-native.dll','-DNATIVE_OFF=1')
         if '--lab-check' in sys.argv:
             run(sys.executable,'tests/amd_fixture.py')
             amd_build('lab-test.dll','-DAMD_LAB_FIXTURE=1')
