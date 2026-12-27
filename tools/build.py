@@ -24,7 +24,7 @@ wrapped=set(('vkGetInstanceProcAddr vkGetDeviceProcAddr vkEnumerateDeviceExtensi
              'vkCreateSwapchainKHR vkQueuePresentKHR').split())
 assert wrapped<=allvk.keys()
 modes=['observe','launcher','capture','pipeline','meshcheck','collect']
-selected=sys.argv[1:] or modes
+selected=[x for x in sys.argv[1:] if x!='--lab-check'] or modes
 (out/'real.def').write_text('LIBRARY "vulkan-1_real.dll"\nEXPORTS\n'+'\n'.join(sorted(allvk))+'\n')
 run('dlltool','-d',out/'real.def','-l',out/'libreal.a')
 cfg='LIBRARY "vulkan-1.dll"\nEXPORTS\n'
@@ -38,6 +38,47 @@ for mode in selected:
     extra=[]
     if mode=='portable':
         extra=['-DLIVE=1','-DPORTABLE=1','-s']
+        run('g++',*flags,'-s','tools/vkcheck.cpp','-o',out/'vkcheck.exe')
+        run('g++',*flags,'tests/compat.cpp','-o',out/'compat-test.exe')
+        run(out/'compat-test.exe')
+        run('g++',*flags,'tests/native_rt.cpp','-o',out/'native-test.exe')
+        run(out/'native-test.exe')
+        native={'vkGetInstanceProcAddr','vkGetDeviceProcAddr','vkCreateDevice','vkDestroyDevice',
+                'vkCreateShaderModule','vkQueuePresentKHR'}
+        assert native<=set(allvk)
+        lines=['LIBRARY "vulkan-1.dll"','EXPORTS']
+        for name,ordinal in allvk.items():
+            target='trace_'+name if name in native else f'"vulkan-1_real".{name}'
+            lines.append(f'{name}={target} @{ordinal}')
+        (out/'native.def').write_text(chr(10).join(lines)+chr(10))
+        run('g++',*flags,'-s','-shared','src/native_rt.cpp',out/'native.def',out/'libreal.a','-o',out/'native.dll')
+        assert exports(out/'native.dll')==allvk
+        for sym in pefile.PE(str(out/'native.dll')).DIRECTORY_ENTRY_EXPORT.symbols:
+            if sym.name.decode() not in native:assert sym.forwarder==b'vulkan-1_real.'+sym.name
+        # Dedicated RT Off proxy. The pinned game imports only Vulkan 1.3 loader symbols.
+        subset={n:allvk[n] for n in Path('tools/vk13.txt').read_text().splitlines()}
+        amd_wrapped=wrapped | set('vkCmdBindDescriptorSets vkCmdPushConstants vkCreatePipelineLayout vkCreateDescriptorSetLayout vkCreateDescriptorPool vkUpdateDescriptorSets vkCreateBuffer vkCmdPipelineBarrier2 vkCmdPipelineBarrier vkCmdWriteTimestamp vkCmdWriteTimestamp2 vkCreateQueryPool vkDestroyQueryPool vkGetQueryPoolResults vkCmdCopyQueryPoolResults'.split())
+        assert amd_wrapped<=subset.keys()
+        lines=['LIBRARY "vulkan-1.dll"','EXPORTS']
+        for name,ordinal in subset.items():
+            target='trace_'+name if name in amd_wrapped else f'"vulkan-1_real".{name}'
+            lines.append(f'{name}={target} @{ordinal}')
+        (out/'amd.def').write_text(chr(10).join(lines)+chr(10))
+        amd_flags=['-DAMD_RASTER=1','-DLAUNCHER_TEST=1','-DCAPTURE=1','-DPIPELINE_TEST=1','-DMESH_CHECK=1','-DCOLLECT=1',*extra]
+        def amd_build(filename,*opts):
+            run('g++',*flags,'-shared',*amd_flags,*opts,'src/proxy.cpp',out/'amd.def',out/'libreal.a','-o',out/filename)
+            assert exports(out/filename)==subset
+            pe=pefile.PE(str(out/filename))
+            for lib in pe.DIRECTORY_ENTRY_IMPORT:
+                if lib.dll.lower()==b'vulkan-1_real.dll':
+                    assert all(x.name.decode() in subset for x in lib.imports)
+            for sym in pe.DIRECTORY_ENTRY_EXPORT.symbols:
+                if sym.name.decode() not in amd_wrapped:assert sym.forwarder==b'vulkan-1_real.'+sym.name
+        amd_build('amd.dll')
+        if '--lab-check' in sys.argv:
+            run(sys.executable,'tests/amd_fixture.py')
+            amd_build('lab-test.dll','-DAMD_LAB_FIXTURE=1')
+            run('g++',*flags,'-s','-I.','tests/lab_probe.cpp','-o',out/'AMD-Lab-Check.exe')
         run('g++',*flags,*extra,'tests/channel.cpp','-o',out/'portable-channel-test.exe')
     if mode in ['replay','live']:
         from cache import build_table

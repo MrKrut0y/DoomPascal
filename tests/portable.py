@@ -27,6 +27,22 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
         assert p.digest(game/p.CFG)!=p.ORIGINAL
         p.restore(game)
         assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    p.install(game,profile='rt_off',nvidia=True)
+    assert p.digest(game/p.CFG)!=p.ORIGINAL
+    p.restore(game)
+    assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    p.install(game,profile='rt_off')
+    assert p.digest(game/p.CFG)==p.ORIGINAL
+    assert p.digest(game/p.DLL)==p.digest(p.ROOT/'amd.dll')
+    p.restore(game)
+    assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    print("PASS RT Off DLL, original config and rollback")
+    p.install(game,profile='native_rt')
+    assert p.digest(game/p.CFG)==p.ORIGINAL
+    assert p.digest(game/p.DLL)==p.digest(p.ROOT/'native.dll')
+    p.restore(game)
+    assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    print("PASS native DLL, original launcher config and rollback")
     (game/p.DLL).write_bytes(b'unknown')
     try:
         p.install(game)
@@ -57,4 +73,11 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     with p.preload.session(p.tr) as (n,hits):
         assert n==hits()==0
     print("PASS cold, memory, disk, cleanup, corrupted cache rejected")
+    p.prepare('rt_off')
+    assert not p.tr.known and p.tr.raster
+    assert p.tr.target==Path('build/amd2')
+    assert p.tr.logfile==Path('evidence/amd2.jsonl')
+    p.prepare('pascal')
+    assert p.tr.known and not p.tr.raster
+    print("PASS isolated profile caches after cwd change")
     os.chdir(root)

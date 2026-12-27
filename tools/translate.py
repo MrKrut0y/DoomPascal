@@ -3,6 +3,7 @@ Run in the project directory before launching the experimental 'live' configurat
 """
 import argparse, concurrent.futures, json, re, time, hashlib, threading
 from pathlib import Path
+import batch, amd_batch, promote
 from batch import analyze
 
 queue=Path('build/channel')
@@ -12,8 +13,24 @@ pattern=re.compile(r'^(\d+)-(\d+)-(\d+)\.request$')
 locks=[threading.Lock() for _ in range(256)]
 known={}
 import sys
-source=Path(getattr(sys,'_MEIPASS','.'))/'tools'
+source=Path(sys._MEIPASS)/'tools' if hasattr(sys,'_MEIPASS') else Path(__file__).resolve().parent
 version=hashlib.sha256((source/'promote.py').read_bytes()+(source/'batch.py').read_bytes()).hexdigest()
+pascal_version=version
+raster=False
+logfile=Path('evidence/local.jsonl')
+
+def select(profile):
+    # The launcher holds the session mutex. Choose before starting worker threads.
+    global raster,version,analyze,target,logfile
+    if profile not in ('pascal','rt_off'):raise ValueError(profile)
+    known.clear()
+    raster=profile=='rt_off'
+    promote.env='vulkan1.3' if raster else 'vulkan1.4'
+    analyze=amd_batch.analyze if raster else batch.analyze
+    target=Path('build/amd2' if raster else 'build/batch')
+    logfile=Path('evidence/amd2.jsonl' if raster else 'evidence/local.jsonl')
+    version=hashlib.sha256(pascal_version.encode()+(source/'amd_batch.py').read_bytes()).hexdigest() if raster else pascal_version
+
 def publish(path,data):
     partial=path.with_suffix('.part')
     partial.write_bytes(data)

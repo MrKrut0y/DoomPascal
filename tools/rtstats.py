@@ -1,4 +1,4 @@
-"""Shared memory layout defined by src/rtstats.hpp. Only FIFO is requested."""
+"""Shared memory layout defined by src/rtstats.hpp. The native path uses a separate mode word."""
 import mmap, secrets, struct
 from contextlib import contextmanager
 
@@ -19,20 +19,32 @@ class Session:
     def __init__(self, view):
         self.view=view
 
+    def presents(self):
+        return struct.unpack_from("<Q",self.view,8)[0]
+
+    def off_counts(self):
+        v=dict(zip(FIELDS,COUNTERS.unpack_from(self.view)))
+        return dict(rt_stages=v['ray_modules'],trace_dispatches=v['trace'],as_objects=v['other_dispatch'],
+                    blas=v['blas_build'],tlas=v['tlas_build'],indirect_as=v['as_indirect'])
+
     def finish(self):
         totals=dict(zip(FIELDS,COUNTERS.unpack_from(self.view)))
+        if not struct.unpack_from('<Q',self.view,COUNTERS.size)[0]:
+            return dict(attached=totals['attached'],present=totals['present'],present_errors=totals['present_errors'],
+                        modules=totals['other_dispatch'],modified=totals['ray_modules'],
+                        query_sites=totals['ray_sites'],skipped=totals['ray_fallback'])
         return dict(mode='fifo-keep',fps_limit=0,**{key:totals[key] for key in (
             'attached','present','present_errors','fifo_active','fifo_skipped','paced_waits','wait_us')})
 
 @contextmanager
-def session(queue):
+def session(queue,native=False,baseline=False):
     locator=queue/'profile-v12'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
     size=COUNTERS.size+32+SHADER_ROWS*SHADER.size
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
-        # FIFO, detailed profiling off, no frame limit, no experimental flags.
-        struct.pack_into('<4Q',view,COUNTERS.size,1,0,0,0)
+        # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
+        struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)
         try:
             with locator.open('xb') as stream:
                 stream.write(token.encode('ascii'))

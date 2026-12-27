@@ -45,3 +45,9 @@ python -u tools/translate.py --seconds 240 --warm
 ~~~
 
 Диагностические скрипты inspect_build.py, scan.py и failure.py ожидают дополнительные локальные отчёты, резервные копии или дампы. Для анализа своих логов используйте python tools/metrics.py. Сохраняйте отчёты отдельно, команда перезаписывает evidence/pipeline-metrics.json.
+
+## Слой Linux для общего архива
+
+В Linux x86-64 нужны g++, Python 3, заголовки Vulkan и соответствующий реестр vk.xml. В Ubuntu они входят в libvulkan-dev. В корневой папке исходников выполните `python3 linux/build.py build/linux`. Если зависимости распакованы отдельно, задайте VULKAN_PREFIX до каталога с include и share. Перед сборкой Windows перенесите файл `build/linux/libDoomPascal.so` в тот же относительный путь. Манифест и скрипты упаковщик берёт из linux. Для запуска из исходников вместо архива укажите выходной каталог linux/layer.
+
+Для тестов на CPU соберите отдельный вариант командой `python3 linux/build.py build/fixture --fixture`. Он разрешает обработку синтетических запросов на программном устройстве. В архив включайте только обычную сборку. С Mesa RADV, lavapipe и spirv-tools выполните `python3 tests/linux_profiles.py build/linux build/fixture` и `python3 tests/linux_radv.py build/linux`. Проверить выбор профиля после распаковки позволяет `python3 tests/linux_select.py "$HOME/DoomPascal/linux"`. Эти тесты не запускают игру.

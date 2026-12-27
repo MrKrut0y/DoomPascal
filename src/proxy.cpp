@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdarg>
 #include <vector>
+#include "compat.hpp"
 #include <atomic>
 #ifndef COLLECT
 #define COLLECT 0
@@ -28,6 +29,9 @@ static bool processIs(const wchar_t *name) {
 }
 static bool launcher(){return processIs(L"idTechLauncher.exe");}
 static bool capture(){
+#ifdef AMD_LAB_FIXTURE
+    return processIs(L"AMD-Lab-Check.exe");
+#endif
     static const bool active=CAPTURE && processIs(L"DOOMTheDarkAges.exe") &&
         (!COLLECT || wcsstr(GetCommandLineW(),L"+r_allowRayTracingOnOlderGPUs 1"));
     return active;
@@ -50,6 +54,10 @@ static void record(const char *fmt,...) {
     }
     ReleaseSRWLockExclusive(&lock);
 }
+#ifdef AMD_RASTER
+#include "rtstats.hpp"
+#include "amd.hpp"
+#endif
 static void chain(const void *ptr) {
     auto n=(const VkBaseInStructure*)ptr;
     for(unsigned i=0;n && i<128;++i,n=n->pNext){
@@ -76,8 +84,17 @@ static void props(const VkPhysicalDeviceProperties &p) {
 }
 static bool testGPU(VkPhysicalDevice gpu){
     if(!LAUNCHER_TEST || !(launcher() || (PIPELINE_TEST && capture()))) return false;
-    VkPhysicalDeviceProperties p{}; vkGetPhysicalDeviceProperties(gpu,&p);
-    return p.vendorID==0x10de && p.deviceID==0x1b06;
+    const auto info=compat::inspect(gpu,vkGetPhysicalDeviceProperties,
+                                    vkEnumerateDeviceExtensionProperties,vkGetPhysicalDeviceFeatures2);
+    record("GPU eligibility %04x:%04x %s",info.props.vendorID,info.props.deviceID,info.status());
+#ifdef AMD_RASTER
+#ifdef AMD_LAB_FIXTURE
+    if(capture())return info.queried && info.props.vendorID==0x1002 && !info.pipeline && !info.accel && info.address;
+#endif
+    return info.raster();
+#else
+    return info.eligible();
+#endif
 }
 static bool has(const VkExtensionProperties *items,uint32_t n,const char *name){
     for(uint32_t i=0;i<n;i++) if(!strcmp(items[i].extensionName,name)) return true;
@@ -90,16 +107,32 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
         uint32_t n=0;
         auto r=vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,nullptr);
         if(r!=VK_SUCCESS) return r;
+#ifdef AMD_RASTER
+        std::vector<VkExtensionProperties> list(size_t(n)+8);
+#else
         std::vector<VkExtensionProperties> list(size_t(n)+2);
+#endif
         r=vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,list.data());
         if(r==VK_INCOMPLETE) continue;
         if(r!=VK_SUCCESS) return r;
+#ifdef AMD_RASTER
+        for(auto name:{"VK_KHR_ray_query","VK_KHR_ray_tracing_pipeline","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations","VK_KHR_pipeline_library","VK_NV_mesh_shader"}){
+#else
         for(auto name:{"VK_KHR_ray_query","VK_NV_mesh_shader"}){
+#endif
             if(has(list.data(),n,name)) continue;
+#ifdef AMD_RASTER
+            // The engine also requires the mesh extension during its initial RT check.
+#else
             if(capture() && !MESH_CHECK && !strcmp(name,"VK_NV_mesh_shader")) continue;
+#endif
             record("%s +%s",launcher()?"launcher":"engine",name);
             strcpy(list[n].extensionName,name);
+#ifdef AMD_RASTER
+            list[n++].specVersion=!strcmp(name,"VK_KHR_acceleration_structure")?13:1;
+#else
             list[n++].specVersion=1;
+#endif
         }
         if(!dst){*count=n;return VK_SUCCESS;}
         *count=std::min(*count,n);
@@ -123,7 +156,11 @@ static bool shader(const uint32_t *words,size_t bytes){
         i+=k;
     }
     record("SPV hash=%08x bytes=%zu stage=%u RayQuery=%u RT=%u Float16=%u Mesh=%u",hash,bytes,stage,rq,rt,fp,mesh);
+#ifdef AMD_RASTER
+    if(capture() && (fp || rq || mesh || rt)){
+#else
     if(capture() && (fp || rq || mesh)){
+#endif
 #ifdef LIVE
         return false;
 #endif
@@ -139,7 +176,11 @@ static bool shader(const uint32_t *words,size_t bytes){
             }
         }
     }
+#ifdef AMD_RASTER
+    return !(fp || rq || mesh || rt);
+#else
     return !(fp || rq || mesh);
+#endif
 }
 static bool stageInfo(const VkPipelineShaderStageCreateInfo &s) {
     record("stage=%x entry=%.120s module=%p",unsigned(s.stage),s.pName?s.pName:"?",(void*)s.module);
@@ -200,6 +241,9 @@ VkResult trace_vkBeginCommandBuffer(VkCommandBuffer cb,const VkCommandBufferBegi
     return r;
 }
 void trace_vkCmdBindPipeline(VkCommandBuffer cb,VkPipelineBindPoint point,VkPipeline pipeline){
+#ifdef AMD_RASTER
+    if(point==lab::rt)return;
+#endif
     if(point==VK_PIPELINE_BIND_POINT_COMPUTE)gpustats::bind(cb,pipeline);
     vkCmdBindPipeline(cb,point,pipeline);
 }
@@ -295,11 +339,19 @@ VkResult trace_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice gpu,const c
     return r;
 }
 void trace_vkGetPhysicalDeviceProperties(VkPhysicalDevice g,VkPhysicalDeviceProperties *p){vkGetPhysicalDeviceProperties(g,p);props(*p);}
+#ifdef AMD_RASTER
+void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);if(testGPU(g))lab::features(p->pNext);props(p->properties);chain(p->pNext);}
+#else
 void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);props(p->properties);chain(p->pNext);}
+#endif
 void trace_vkGetPhysicalDeviceFeatures(VkPhysicalDevice g,VkPhysicalDeviceFeatures *p){vkGetPhysicalDeviceFeatures(g,p);record("features int16=%u",p->shaderInt16);}
 void trace_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice g,VkPhysicalDeviceFeatures2 *p){
+#ifdef AMD_RASTER
+    vkGetPhysicalDeviceFeatures2(g,p);if(testGPU(g))lab::features(p->pNext);record("features2 int16=%u",p->features.shaderInt16);chain(p->pNext);
+#else
     vkGetPhysicalDeviceFeatures2(g,p);record("features2 int16=%u",p->features.shaderInt16);chain(p->pNext);
-    if(!capture())return;
+#endif
+    if(!capture() || !testGPU(g))return;
     auto n=(VkBaseOutStructure*)p->pNext;
     if(!n || n->sType!=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES)return;
     n=n->pNext;
@@ -314,9 +366,22 @@ void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,
 }
 VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out){
     record("vkCreateDevice requested");
+#ifdef PORTABLE
+    // The engine may choose a different GPU than the first one enumerated.
+    if(capture() && !testGPU(g)){
+        record("STOP selected adapter does not match this compatibility path");
+        *out=VK_NULL_HANDLE;
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    }
+#endif
     for(unsigned i=0;i<ci->enabledExtensionCount;i++)record("enable %s",ci->ppEnabledExtensionNames[i]);
     chain(ci->pNext);
     VkDeviceCreateInfo local=*ci;
+#ifdef AMD_RASTER
+    lab::Device device;
+    if((capture() || launcher()) && testGPU(g) && !device.prepare(local)){
+        *out=VK_NULL_HANDLE;return VK_ERROR_FEATURE_NOT_PRESENT;
+#else
     VkPhysicalDeviceFeatures2 f2{};
     VkPhysicalDeviceVulkan11Features v11{};
     VkPhysicalDeviceVulkan12Features v12{};
@@ -379,7 +444,18 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
                 }
             }
         }
+#endif
     }
+#ifdef AMD_RASTER
+    if(capture()){
+        for(uint32_t j=0;j<local.enabledExtensionCount;j++){
+            auto name=local.ppEnabledExtensionNames[j];
+            record("RT OFF driver extension %s",name);
+            if(lab::drop(name))return VK_ERROR_EXTENSION_NOT_PRESENT;
+        }
+        record("RT OFF disabled KHR AS, RT pipeline, Ray Query and NV reorder");
+    }
+#endif
     auto r=vkCreateDevice(g,&local,a,out);
     if(r==VK_SUCCESS && capture() && testGPU(g)){
         display::physical.store(g);
@@ -401,6 +477,13 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
             local.codeSize=pair->length;
             ci=&local;
         }
+    }
+#endif
+#ifdef AMD_RASTER
+    if(capture() && lab::rayStage(ci)){
+        local.pCode=lab::inert;local.codeSize=sizeof(lab::inert);
+        record("Raster inert RT stage");rtstats::add(rtstats::rayModules);
+        return vkCreateShaderModule(d,&local,a,out);
     }
 #endif
     bool accepted=shader(ci->pCode,ci->codeSize);
@@ -508,8 +591,19 @@ VkResult trace_vkCreateRayTracingPipelinesKHR(VkDevice d,VkDeferredOperationKHR 
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance,const char*);
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice,const char*);
 static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
+#ifdef AMD_RASTER
+    if(capture()){
+        if(auto fn=amdRoute(name))return fn;
+        if(strstr(name,"TraceRays") || strstr(name,"AccelerationStructure") || strstr(name,"RayTracing") || strstr(name,"DeferredOperation"))return nullptr;
+        if(!strcmp(name,"vkCmdBindPipeline"))return (PFN_vkVoidFunction)trace_vkCmdBindPipeline;
+    }
+#endif
     if(!real)return nullptr;
 #define WRAP(x) if(!strcmp(name,#x))return (PFN_vkVoidFunction)trace_##x
+#ifdef AMD_RASTER
+    if(!strcmp(name,"vkGetPhysicalDeviceProperties2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceProperties2;
+    if(!strcmp(name,"vkGetPhysicalDeviceFeatures2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceFeatures2;
+#endif
     WRAP(vkGetInstanceProcAddr);WRAP(vkGetDeviceProcAddr);WRAP(vkCreateInstance);
     WRAP(vkEnumerateDeviceExtensionProperties);WRAP(vkGetPhysicalDeviceFeatures);
     WRAP(vkGetPhysicalDeviceProperties);WRAP(vkGetPhysicalDeviceProperties2);
@@ -540,10 +634,18 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
+#ifdef AMD_RASTER
+    return redirect(n,fn);
+#else
     return redirect(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn)));
+#endif
 }
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
+#ifdef AMD_RASTER
+    return redirect(n,fn);
+#else
     return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
+#endif
 }
 }

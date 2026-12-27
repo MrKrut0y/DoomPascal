@@ -1,0 +1,56 @@
+OpCapability Shader
+OpCapability RayQueryKHR
+OpExtension "SPV_KHR_ray_query"
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main" %id %out %tlas %payload
+OpExecutionMode %main LocalSize 1 1 1
+OpDecorate %id BuiltIn GlobalInvocationId
+OpDecorate %out DescriptorSet 0
+OpDecorate %out Binding 0
+OpDecorate %tlas DescriptorSet 0
+OpDecorate %tlas Binding 1
+OpDecorate %array ArrayStride 4
+OpMemberDecorate %block 0 Offset 0
+OpDecorate %block Block
+
+%void = OpTypeVoid
+%func = OpTypeFunction %void
+%u = OpTypeInt 32 0
+%v3 = OpTypeVector %u 3
+%pin = OpTypePointer Input %v3
+%id = OpVariable %pin Input
+%array = OpTypeRuntimeArray %u
+%block = OpTypeStruct %array
+%pout = OpTypePointer StorageBuffer %block
+%out = OpVariable %pout StorageBuffer
+%pword = OpTypePointer StorageBuffer %u
+%as = OpTypeAccelerationStructureKHR
+%pas = OpTypePointer UniformConstant %as
+%tlas = OpVariable %pas UniformConstant
+%rq = OpTypeRayQueryKHR
+%pray = OpTypePointer Private %rq
+%payload = OpVariable %pray Private
+%bool = OpTypeBool
+%zero = OpConstant %u 0
+%mask = OpConstant %u 255
+%base = OpConstant %u 1234
+%f = OpTypeFloat 32
+%f3 = OpTypeVector %f 3
+%f0 = OpConstant %f 0
+%f1 = OpConstant %f 1
+%origin = OpConstantComposite %f3 %f0 %f0 %f0
+%dir = OpConstantComposite %f3 %f0 %f0 %f1
+%main = OpFunction %void None %func
+%entry = OpLabel
+%vec = OpLoad %v3 %id
+%i = OpCompositeExtract %u %vec 0
+%scene = OpLoad %as %tlas
+OpRayQueryInitializeKHR %payload %scene %zero %mask %origin %f0 %dir %f1
+%active = OpRayQueryProceedKHR %bool %payload
+%hit = OpSelect %u %active %mask %zero
+%a = OpIAdd %u %base %i
+%result = OpIAdd %u %a %hit
+%dest = OpAccessChain %pword %out %zero %i
+OpStore %dest %result
+OpReturn
+OpFunctionEnd

@@ -21,8 +21,12 @@ def choose(key, *options):
          patch.object(sys.stdin, 'isatty', return_value=True), \
          patch('builtins.input', side_effect=[key, '0']), \
          patch.object(pascal, 'run', return_value='restored') as run, \
-         patch('time.sleep'), contextlib.redirect_stdout(io.StringIO()):
+         patch('time.sleep'), contextlib.redirect_stdout(io.StringIO()) as output:
         assert launcher.main() == 0
+        if not options:
+            rows=output.getvalue().splitlines()[1:4]
+            assert [line.split()[0] for line in rows]==['1','2','0'],rows
+            assert 'D  ' not in output.getvalue() and ', D ' not in output.getvalue()
         return run.call_args
 
 
@@ -30,13 +34,17 @@ for russian in (False, True):
     with patch.object(launcher,'RU',russian):
         for key in ('0','3','4','5','6','x'):
             assert choose(key) is None
-        assert choose('').kwargs==choose('1').kwargs==dict(no_intro=False)
-        assert choose('2').kwargs==choose(None,'--no-intro').kwargs==dict(no_intro=True)
+        assert choose('').kwargs==choose('1').kwargs==dict(no_intro=False,baseline=False)
+        assert choose('2').kwargs==choose(None,'--no-intro').kwargs==dict(no_intro=True,baseline=False)
         assert choose('1').args[0]==choose('2').args[0]=='play'
+        for key in ('D','d','в','В'):
+            assert choose(key) is None
+        assert choose(None,'--diagnose').args[0]=='diagnose'
+        assert choose(None,'--no-intro','--rt-baseline').kwargs==dict(no_intro=True,baseline=True)
         assert choose(None,'--check').args[0]=='check'
         assert choose(None,'--restore').args[0]=='restore'
         assert choose(None,'--no-intro','--check').kwargs['no_intro']
-        for flags in (('--hot',),('--limit','75'),('--combined',),('--profile',),('--opt',),
+        for flags in (('--rt-baseline','--diagnose'),('--rt-baseline','--restore'),('--diagnose','--no-intro'),('--diagnose','--restore'),('--hot',),('--limit','75'),('--combined',),('--profile',),('--opt',),
                       ('--gpu-profile',),('--sync','submit'),('--restore','--no-intro'),
                       ('--check','--restore'),('--rt-miss',),('--no-preload',),('--prepare',)):
             with contextlib.redirect_stderr(io.StringIO()):

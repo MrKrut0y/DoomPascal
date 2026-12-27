@@ -70,6 +70,7 @@ inline void presentInterval(){
     if(dt*50>hz)add(over20);
     if(dt*30>hz)add(over33);
 }
+#ifndef DOOM_COUNTERS_ONLY
 using Geometry=VkAccelerationStructureBuildGeometryInfoKHR;
 inline bool target(const Geometry& b){
     return b.type==VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR &&
@@ -195,4 +196,5 @@ template<bool Device> struct Dispatch {
         return real;
     }
 };
+#endif
 }

@@ -4,10 +4,11 @@ import ctypes, hashlib, json, os, re, subprocess, sys, time, winreg
 from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
+import gpucheck
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
-SYSTEM = Path(os.environ['SystemRoot']) / 'System32'
+SYSTEM = gpucheck.system_dir()
 CFG = 'launcherData/base/configs/launcher.cfg'
 DLL = 'vulkan-1.dll'
 REAL = 'vulkan-1_real.dll'
@@ -55,25 +56,32 @@ def locate():
 def busy():
     return bool(processes() & {n.lower() for n in EXES})
 
-def inspect(game):
+LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd'}
+
+def inspect(game,verified=None,profile='pascal'):
     for name, expected in {**EXES,CFG:ORIGINAL}.items():
         demand(digest(game/name)==expected, 'Unsupported file or Steam update: '+name)
     loader = digest(SYSTEM/DLL)
-    demand(loader and loader == (ROOT/'loader.sha256').read_text().strip(), 'Unverified Vulkan loader version.')
+    trusted=verified or (ROOT/'loader.sha256').read_text().strip()
+    demand(loader and loader==trusted, 'Unverified Vulkan loader version.')
     demand(digest(game/REAL) in (None,loader), 'Unknown local Vulkan loader.')
     demand(digest(game/DLL) in (None,THANOS), 'Unknown local Vulkan proxy. No changes made.')
-    demand(digest(ROOT/'proxy.dll')==(ROOT/'proxy.sha256').read_text().strip(),'Package mismatch')
+    lib=LIBS[profile]
+    demand(digest(ROOT/(lib+'.dll'))==(ROOT/(lib+'.sha256')).read_text().strip(),'Package mismatch')
     for name in [CFG,DLL,REAL]:
         p=game/name
         demand(not p.is_symlink() and p.resolve().is_relative_to(game.resolve()),'Unexpected link')
 
-def install(game):
-    inspect(game)
+def install(game,verified=None,profile='pascal',nvidia=False):
+    inspect(game,verified,profile)
     orig=(game/CFG).read_bytes()
-    new=orig.replace(b'rgl_minNvidiaDriverVersion 59636', b'rgl_minNvidiaDriverVersion 58278')
-    demand(orig!=new, 'Unexpected driver configuration')
-    new+=b'\r\nrgl_showHAGSStartupWarning 0\r\n'
-    files={REAL:(SYSTEM/DLL).read_bytes(), CFG:new, DLL:(ROOT/'proxy.dll').read_bytes()}
+    use_pascal=profile=='pascal' or (profile=='rt_off' and nvidia)
+    new=orig if not use_pascal else orig.replace(b'rgl_minNvidiaDriverVersion 59636', b'rgl_minNvidiaDriverVersion 58278')
+    if use_pascal:
+        demand(orig!=new, 'Unexpected driver configuration')
+        new+=b'\r\nrgl_showHAGSStartupWarning 0\r\n'
+    files={REAL:(SYSTEM/DLL).read_bytes(), CFG:new, DLL:(ROOT/(LIBS[profile]+'.dll')).read_bytes()}
+    demand(hashlib.sha256(files[REAL]).hexdigest()==(verified or (ROOT/'loader.sha256').read_text().strip()),'Vulkan loader changed.')
     plans={}
     for name,data in files.items():
         target=game/name
@@ -117,14 +125,15 @@ def restore(game):
 V1='0be600860a9d19357fa95ee0c32cfa4705f822d6633ffc23447e2d82d6dff801'
 V2='65545d78438c8dc2b010a967fb1323403794462f0dc2f839da8083c3fd660000'
 
-def prepare():
+def prepare(profile='pascal'):
+    tr.select(profile)
     for d in [tr.queue,tr.cache,tr.target,Path('evidence')]:
         d.mkdir(parents=True,exist_ok=True)
     promote.tools=ROOT/'spvtools'
     for tool in ['as','dis','val']:
         demand((promote.tools/f'spirv-{tool}.exe').is_file(),'SPIR-V tools missing')
     tr.known.clear()
-    log=Path('evidence/local.jsonl')
+    log=tr.logfile
     if log.exists():
         with log.open() as entries:
             for line in entries:
@@ -197,7 +206,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     tr.publish(path.with_suffix('.failed'),b'failed')
                     row={'validation':'STOP','reason':type(ex).__name__}
                 if not row.get('cached'):
-                    with Path('evidence/local.jsonl').open('a') as log:
+                    with tr.logfile.open('a') as log:
                         log.write(json.dumps(row)+'\n')
                 total+=1
                 cached+=int(bool(row.get('cached')))
@@ -222,25 +231,57 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         notify('running',total+warm,cached+warm,errors)
                     active=True
                 elif active and not pending:
-                    report=dict(version="0.3.0",preloaded=loaded,preload_seconds=round(setup,3),
+                    report=dict(version=gpucheck.VERSION,preloaded=loaded,preload_seconds=round(setup,3),
                                 memory_hits=warm,file_hits=cached,requests=total,errors=errors,
                                 processed=warm+total,last_shader_seconds=round(last_change,3),
                                 session_seconds=round(now-start,3))
-                    report['shader_pass']='base'
+                    report['shader_pass']='rt_off' if tr.raster else 'base'
                     report['profile']=stats.finish()
+                    if tr.raster:report['skipped']=stats.off_counts()
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence/last-session-030.json',payload)
+                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-040.json'),payload)
                     notify('summary',warm,cached,total-cached-errors,errors)
-                    demand(not errors,'Shader conversion failed. See evidence/local.jsonl')
+                    demand(not errors,'Shader conversion failed. See '+str(tr.logfile))
                     return
                 elif now-start>180 and not active:
                     raise RuntimeError('Steam did not start the game within 3 minutes.')
             time.sleep(.008 if pending or now-start<90 else .04)
 
-def launch_flags(no_intro=False):
-    return FLAGS + ['+r_skipImageDiscards', '1'] + (['+com_skipIntroVideo','1'] if no_intro else [])
+def launch_flags(no_intro=False,native=False):
+    args=FLAGS[:2] if native else FLAGS + ['+r_skipImageDiscards','1']
+    return args+(['+com_skipIntroVideo','1'] if no_intro else [])
 
-def run(action,notify=lambda *args:None,no_intro=False):
+def native_session(launch,notify,baseline):
+    # No shader worker, cache, FIFO override or engine graphics flags.
+    tr.queue.mkdir(parents=True,exist_ok=True)
+    (HOME/'evidence').mkdir(exist_ok=True)
+    name='rt-baseline' if baseline else 'rt-performance'
+    with rtstats.session(tr.queue,native=True,baseline=baseline) as stats:
+        notify('waiting')
+        start=time.monotonic()
+        launch()
+        active=False
+        samples=[]
+        while True:
+            elapsed=time.monotonic()-start
+            samples.append([round(elapsed,3),stats.presents()])
+            if busy():
+                if not active:notify('running',0,0,0)
+                active=True
+            elif active:
+                summary=stats.finish()
+                report=dict(version=gpucheck.VERSION,mode=name,profile=summary,
+                            elapsed_seconds_and_present_count=samples)
+                data=json.dumps(report,indent=2).encode()
+                atomic(HOME/'evidence'/(name+'.json'),data)
+                atomic(HOME/'evidence/last-session-040.json',data)
+                notify('rt_done',summary,baseline)
+                return
+            elif elapsed>180:
+                raise RuntimeError('Steam did not start the game within 3 minutes.')
+            time.sleep(1)
+
+def run(action,notify=lambda *args:None,no_intro=False,baseline=False):
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -251,12 +292,19 @@ def run(action,notify=lambda *args:None,no_intro=False):
         demand(lock and not duplicate,'Another launcher is running.')
         HOME.mkdir(parents=True,exist_ok=True)
         os.chdir(HOME)
+        if action=='diagnose':
+            notify('probing')
+            gpucheck.check(ROOT,HOME)
+            return 'candidate'
         notify('checking')
         steam,game=locate()
         demand(not busy(),'Close DOOM and the game launcher first.')
         if action=='check':
             demand(not STATE.exists(),'Restore the previous session first.')
-            inspect(game)
+            verified,profile,nvidia=gpucheck.check(ROOT,HOME)
+            demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
+            inspect(game,verified,profile)
+            print('Steam:',*launch_flags(no_intro,profile=='native_rt'),flush=True)
             return 'compatible'
         had_session=STATE.exists()
         restore(game)
@@ -265,13 +313,21 @@ def run(action,notify=lambda *args:None,no_intro=False):
             return 'restored' if had_session else 'clean'
         demand(action=='play','Invalid action')
         demand('steam.exe' in processes(),'Start Steam first.')
-        inspect(game)
-        prepare()
+        verified,profile,nvidia=gpucheck.check(ROOT,HOME)
+        demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
+        inspect(game,verified,profile)
+        if profile=='native_rt':notify('native',baseline)
+        else:
+            if profile=='rt_off':notify('off')
+            prepare(profile)
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
-            install(game)
-            flags=launch_flags(no_intro)
-            serve(lambda:subprocess.Popen([steam,*flags],cwd=steam.parent),notify,prepared=True)
+            install(game,verified,profile,nvidia)
+            flags=launch_flags(no_intro,profile=='native_rt')
+            def launch():
+                return subprocess.Popen([steam,*flags],cwd=steam.parent)
+            if profile=='native_rt':native_session(launch,notify,baseline)
+            else:serve(launch,notify,prepared=True)
         finally:
             if STATE.exists():
                 notify('restoring')

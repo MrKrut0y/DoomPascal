@@ -1,7 +1,7 @@
 #pragma once
 
 namespace display {
-// This proxy targets a single tested device. Do not make guesses for other handles.
+// Track only the device successfully created for this session. Do not make guesses for other handles.
 inline std::atomic<VkPhysicalDevice> physical{};
 inline std::atomic<VkDevice> logical{};
 
