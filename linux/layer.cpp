@@ -91,7 +91,7 @@ Mode select(const Instance& i,VkPhysicalDevice gpu){
     }
 #endif
     if(c.nativeOff() && nativeOff())return off;
-    if(c.raster() && !strcmp(mode,"rt_off"))return off;
+    if((c.raster() || c.pascalOff()) && !strcmp(mode,"rt_off"))return off;
     if(c.eligible() && !strcmp(mode,"pascal"))return pascal;
     if(i.role==1 && c.native()){
         if(!strcmp(mode,"native_rt"))return native;

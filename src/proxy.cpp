@@ -94,7 +94,7 @@ static bool testGPU(VkPhysicalDevice gpu){
 #ifdef NATIVE_OFF
     return info.nativeOff();
 #else
-    return info.raster();
+    return info.raster() || info.pascalOff();
 #endif
 #else
     return info.eligible();

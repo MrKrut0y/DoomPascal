@@ -281,10 +281,10 @@ def native_session(launch,notify,baseline):
                 raise RuntimeError('Steam did not start the game within 3 minutes.')
             time.sleep(1)
 
-def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,choose=None):
+def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False):
     demand(not (baseline and off),'Choose one RT mode.')
     def probe():
-        return gpucheck.check(ROOT,HOME,off=off,choose=choose if action=='play' and not baseline else None)
+        return gpucheck.check(ROOT,HOME,off=off)
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -317,7 +317,6 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         demand(action=='play','Invalid action')
         demand('steam.exe' in processes(),'Start Steam first.')
         verified,profile,nvidia=probe()
-        if profile is None:return 'cancelled'
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         inspect(game,verified,profile)
         if profile=='native_rt':notify('native',baseline)

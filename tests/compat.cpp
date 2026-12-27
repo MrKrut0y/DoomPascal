@@ -80,6 +80,7 @@ int main(){
     vendor=0x10de;device=0x1c82;assert(check().raster());
     api=VK_API_VERSION_1_2;assert(!check().raster());api=VK_API_VERSION_1_3;
     accel=true;assert(check().raster());
-    pipeline=true;device=0x1b06;assert(check().eligible() && !check().raster());
+    pipeline=true;device=0x1b06;assert(check().eligible() && check().pascalOff() && !check().raster());
+    api=VK_API_VERSION_1_2;assert(check().eligible() && !check().pascalOff());api=VK_API_VERSION_1_3;
     puts("PASS simulated adapter IDs, feature flags, missing extensions and probe failure");
 }

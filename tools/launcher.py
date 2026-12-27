@@ -14,7 +14,6 @@ def text(en, ru):
 
 
 MESSAGES = {
-    'cancelled': text('Launch cancelled.', 'Запуск отменён.'),
     'candidate': text('GPU meets the initial requirements. Gameplay is unverified.',
                       'Карта прошла предварительную проверку. Совместимость в игре требует теста.'),
     'probing': text('Checking Vulkan and GPUs...', 'Проверка Vulkan и видеокарт...'),
@@ -78,19 +77,6 @@ def report(event, *counts):
     print(('\n' if event == 'restoring' else '') + MESSAGES[event], flush=True)
 
 
-def choose_rt():
-    print(text("Ray tracing mode for this launch\n1  RT Performance (Enter)\n2  RT Off (experimental)\n0  Exit",
-               "Режим трассировки для этого запуска\n1  RT Performance (Enter)\n2  RT Off (экспериментальный)\n0  Выход"))
-    try:
-        while True:
-            key=input('> ').strip() or '1'
-            if key=='0':return None
-            if key in ('1','2'):return key=='2'
-            print(text('Enter 1, 2 or 0.', 'Введите 1, 2 или 0.'))
-    except (EOFError,KeyboardInterrupt):
-        return None
-
-
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
         'Start DOOM through Steam. Checks and recovery are automatic.',
@@ -121,17 +107,18 @@ def main():
     print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=not sys.argv[1:] and sys.stdin.isatty()
     if interactive:
-        print(text("1  Standard launch (Enter)\n2  Skip intros\n0  Exit",
-                   "1  Обычный запуск (Enter)\n2  Запуск без заставок\n0  Выход"))
+        print(text("1  Standard launch (Enter)\n2  Skip intros\n4  RT Off without intros\n0  Exit",
+                   "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n4  RT Off без заставок\n0  Выход"))
         try:
             while True:
                 key = input('> ').strip() or '1'
                 if key == '0':
                     return 0
-                if key in ('1', '2'):
-                    args.no_intro = key == '2'
+                if key in ('1', '2', '4'):
+                    args.no_intro = key in ('2', '4')
+                    args.rt_off = key == '4'
                     break
-                print(text('Enter 1, 2 or 0.', 'Введите 1, 2 или 0.'))
+                print(text('Enter 1, 2, 4 or 0.', 'Введите 1, 2, 4 или 0.'))
         except (KeyboardInterrupt, EOFError):
             return 0
     if action == 'play':
@@ -139,7 +126,7 @@ def main():
                    'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
     try:
         report(pascal.run(action, report, no_intro=args.no_intro, baseline=args.rt_baseline,
-                          off=args.rt_off,choose=choose_rt if interactive else None))
+                          off=args.rt_off))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason

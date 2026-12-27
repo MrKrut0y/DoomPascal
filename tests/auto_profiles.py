@@ -46,9 +46,12 @@ with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             install.assert_called_with(home,'trusted','rt_off_native',nv)
             assert proc.call_args.args[0][1:]==p.launch_flags(True,False)
             assert p.tr.keep_fp16
-        check.return_value=('trusted',None,False)
-        assert p.run('play',choose=lambda:None)=='cancelled'
-        assert install.call_count==7
+        check.return_value=('trusted','rt_off',True)
+        assert p.run('play',no_intro=True,off=True)=='restored'
+        install.assert_called_with(home,'trusted','rt_off',True)
+        assert not p.tr.keep_fp16 and p.tr.raster
+        assert proc.call_args.args[0][1:]==p.launch_flags(True,False)
+        assert install.call_count==8
     finally:
         os.chdir(orig)
 print('PASS automatic profile routing, flags and cache isolation')

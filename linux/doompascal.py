@@ -162,7 +162,7 @@ def probe(env,compile_rt):
                       text=True,capture_output=True,timeout=45,env=env)
     if cp.returncode:
         raise RuntimeError('Vulkan probe failed (%d) %s'%(cp.returncode,cp.stderr[-320:]))
-    if compile_rt and env.get('DOOMPASCAL_PROFILE')=='rt_off_native':
+    if compile_rt and env.get('DOOMPASCAL_PROFILE') in ('rt_off','rt_off_native'):
         if 'DoomPascal: RT Off stages=1 ' not in cp.stderr:
             raise RuntimeError('RT Off layer did not replace the test RT shader.')
     return json.loads(cp.stdout)
@@ -225,9 +225,9 @@ def run(args):
         return 1
     profile,dev=choice
     if off and profile!='rt_off':
-        if profile!='native_rt' or tuple(map(int,dev['api'].split('.')[:2]))<(1,3):
+        if profile not in ('native_rt','pascal') or tuple(map(int,dev['api'].split('.')[:2]))<(1,3):
             raise RuntimeError('RT Off needs a compatible GPU with Vulkan 1.3.')
-        profile='rt_off_native'
+        profile='rt_off_native' if profile=='native_rt' else 'rt_off'
     if baseline:
         if profile!='native_rt':raise RuntimeError('Baseline requires native RT Performance support.')
         profile='baseline'
@@ -245,7 +245,7 @@ def run(args):
             if mode=='linux_radv':
                 if eligible(c):return env
             elif mode=='rt_off':
-                if classify(c)=='native_rt' and not dev['features'].get('pipeline'):return env
+                if classify(c)=='native_rt' and classify(dev) in ('pascal','rt_off'):return env
                 if target(c) and all(c['features'].get(k) for k in REQUIRED):return env
             elif classify(c)==classify(dev):return env
         raise RuntimeError('Pipeline test failed. Check the driver and Vulkan layer path.')

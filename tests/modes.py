@@ -19,28 +19,30 @@ import rtstats
 def choose(key, *options):
     with patch.object(sys, 'argv', ['DoomPascal.exe', *options]), \
          patch.object(sys.stdin, 'isatty', return_value=True), \
-         patch('builtins.input', side_effect=[key, '0']), \
+         patch('builtins.input', side_effect=[key, '0']) as prompt, \
          patch.object(pascal, 'run', return_value='restored') as run, \
          patch('time.sleep'), contextlib.redirect_stdout(io.StringIO()) as output:
         assert launcher.main() == 0
         if not options:
-            rows=output.getvalue().splitlines()[1:4]
-            assert [line.split()[0] for line in rows]==['1','2','0'],rows
+            rows=output.getvalue().splitlines()[1:5]
+            if key in ('','1','2','4','0'):assert prompt.call_count==1
+            assert [line.split()[0] for line in rows]==['1','2','4','0'],rows
             assert 'D  ' not in output.getvalue() and ', D ' not in output.getvalue()
         return run.call_args
 
 
 for russian in (False, True):
     with patch.object(launcher,'RU',russian):
-        for key in ('0','3','4','5','6','x'):
+        for key in ('0','3','5','6','x'):
             assert choose(key) is None
-        assert choose('').kwargs==choose('1').kwargs==dict(no_intro=False,baseline=False)
-        assert choose('2').kwargs==choose(None,'--no-intro').kwargs==dict(no_intro=True,baseline=False)
+        assert choose('').kwargs==choose('1').kwargs==dict(no_intro=False,baseline=False,off=False)
+        assert choose('2').kwargs==choose(None,'--no-intro').kwargs==dict(no_intro=True,baseline=False,off=False)
+        assert choose('4').kwargs==choose(None,'--rt-off','--no-intro').kwargs==dict(no_intro=True,baseline=False,off=True)
         assert choose('1').args[0]==choose('2').args[0]=='play'
         for key in ('D','d','в','В'):
             assert choose(key) is None
         assert choose(None,'--diagnose').args[0]=='diagnose'
-        assert choose(None,'--no-intro','--rt-baseline').kwargs==dict(no_intro=True,baseline=True)
+        assert choose(None,'--no-intro','--rt-baseline').kwargs==dict(no_intro=True,baseline=True,off=False)
         assert choose(None,'--check').args[0]=='check'
         assert choose(None,'--restore').args[0]=='restore'
         assert choose(None,'--no-intro','--check').kwargs['no_intro']
@@ -63,4 +65,4 @@ with tempfile.TemporaryDirectory() as tmp:
         assert struct.unpack_from('<4Q',stats.view,rtstats.COUNTERS.size)==(1,0,0,0)
         assert stats.finish()['fps_limit']==0
     assert not list(queue.iterdir())
-print('PASS two launch modes, CLI, FIFO, no cap or profiling, cleanup')
+print('PASS single menu 1/2/4/0, CLI, FIFO, no cap or profiling, cleanup')

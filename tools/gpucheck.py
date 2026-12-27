@@ -57,7 +57,7 @@ def verify(root,system,log):
         log.append('loader_trust=verified_signature')
     return actual
 
-def check(root,home,off=False,choose=None):
+def check(root,home,off=False):
     lines=['DoomPascal '+VERSION]
     report=home/'evidence'/REPORT
     ok=False
@@ -82,16 +82,11 @@ def check(root,home,off=False,choose=None):
         for i,line in enumerate(lines):
             if line.startswith('GPU '):card=line
             if line.startswith('status=') and profiles.get(line[7:])==profile:
-                available=profile=='native_rt' and lines[i+1:i+2]==['rt_off_available=1']
+                available=lines[i+1:i+2]==['rt_off_available=1']
                 break
-        if available and not off and choose is not None:
-            off=choose()
-            if off is None:
-                lines.append('selection=cancelled')
-                return expected,None,False
         if off and profile!='rt_off':
             if not available:raise RuntimeError('RT Off requires a compatible GPU with Vulkan 1.3.')
-            profile='rt_off_native'
+            profile='rt_off_native' if profile=='native_rt' else 'rt_off'
         lines.append('profile='+profile)
         exports=exports_ok(root,system/'vulkan-1.dll',profile)
         lines.append('loader_exports='+('pass' if exports else 'incomplete'))
@@ -103,7 +98,7 @@ def check(root,home,off=False,choose=None):
         lines.append('check_error='+type(e).__name__)
         raise RuntimeError('Vulkan GPU check failed.') from e
     finally:
-        lines.append('preflight='+('cancelled' if 'selection=cancelled' in lines else 'candidate' if ok else 'blocked'))
+        lines.append('preflight='+('candidate' if ok else 'blocked'))
         print('\n'.join(lines),flush=True)
         report.parent.mkdir(exist_ok=True,parents=True)
         temp=report.with_suffix('.tmp')

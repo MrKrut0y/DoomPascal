@@ -14,7 +14,7 @@ The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest
 
 **DoomPascal 0.4.0 is a pre-release.** Gameplay has been verified on the GTX 1080 Ti. Support for other GPUs and Proton is experimental. [Linux instructions](#linux).
 
-1. Both launch options check your GPU and Vulkan automatically. On compatible RTX and Radeon GPUs you can choose the ray tracing mode.
+1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
 3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-040.txt`.
 4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Nothing is uploaded automatically.
@@ -23,7 +23,7 @@ The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest
 
 - **Pascal** (`pascal`) runs on the GTX 1080 Ti and other discrete NVIDIA GPUs with a ray tracing pipeline but no Ray Query. It keeps the main pipeline, treats inline queries as misses and promotes FP16 to FP32.
 - **RT Performance** (`native_rt`) — GeForce RTX and Radeon cards with Ray Query and FP16 support can run the game with ray tracing enabled. This profile simplifies some ray queries, which may affect lighting, shadows and reflections.
-- **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically (`rt_off`) on eligible discrete NVIDIA and AMD GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can select it manually on compatible RTX and Radeon GPUs (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
+- **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically (`rt_off`) on eligible discrete NVIDIA and AMD GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can also enable it on compatible GTX cards including the GTX 1080 Ti (`rt_off`), and on RTX and Radeon cards with Ray Query and FP16 (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
 
 If several adapters qualify, the launcher prioritizes RT Performance, then Pascal, then RT Off. Windows keeps its GPU preference. Check the `profile` line in the report. RT Off uses a separate cache and session report, `last-session-off.json`.
 
@@ -42,9 +42,10 @@ If several adapters qualify, the launcher prioritizes RT Performance, then Pasca
 |---|---|
 | 1 or Enter | Standard launch |
 | 2 | Skip startup videos |
+| 4 | RT Off without startup videos |
 | 0 | Exit |
 
-**On GeForce RTX and Radeon GPUs with Ray Query, FP16 and Vulkan 1.3**, a second menu appears after the intro selection. Press **1 or Enter** for RT Performance, **2** for RT Off or **0** to exit. The choice applies to this launch only. Other cards keep automatic selection.
+Options **1** and **2** select the GPU profile automatically. Option **4** enables experimental RT Off for one launch and skips the startup videos. If your GPU already uses RT Off automatically, **2** and **4** launch the game the same way.
 
 **Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
 
@@ -72,7 +73,7 @@ The launcher checks driver features and selects the first eligible profile.
 |---|---|
 | `native_rt` · RT Performance | Run with ray tracing enabled on GeForce RTX and Radeon cards that support Ray Query and FP16. |
 | `pascal` | Discrete NVIDIA GPUs with a ray tracing pipeline but no Ray Query, including the GTX 1080 Ti. |
-| `rt_off` | Discrete NVIDIA and AMD GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
+| `rt_off` | Optional on compatible GTX cards. Automatic on discrete NVIDIA and AMD GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
 | `rt_off_native` | Optional RT Off on compatible RTX and Radeon GPUs with Vulkan 1.3, Ray Query and FP16. |
 | `linux_radv` | Selected RX 580, Vega and RX 5000 cards on Mesa RADV can fall back to [Mesa software ray tracing](https://docs.mesa3d.org/drivers/radv.html) if RT Off is unavailable or fails preflight. |
 
@@ -83,13 +84,13 @@ The launcher checks driver features and selects the first eligible profile.
 python3 "$HOME/DoomPascal/linux/doompascal.py" -- %command%
 ```
 
-Compatible RTX and Radeon cards default to RT Performance. To select RT Off, replace the Steam launch options with the following line.
+To use RT Off without startup videos on compatible GTX, RTX and Radeon cards, use this Steam launch option.
 
 ```sh
-python3 "$HOME/DoomPascal/linux/doompascal.py" --rt-off -- %command%
+python3 "$HOME/DoomPascal/linux/doompascal.py" --rt-off --no-intro -- %command%
 ```
 
-To skip intros, insert `--no-intro` before `--`. Restore your previous options to disable the mod.
+The `--no-intro` flag skips startup videos. You can add it before `--` in the standard command or remove it from the RT Off command. Restore your previous options to disable the mod.
 
 The script sets per-launch variables only. The Pascal and RT Off caches live under `$XDG_CACHE_HOME/doompascal` or `~/.cache/doompascal`. Allow time for shader translation on first launch. Steam must see the mod folder, driver and system tools. Check this especially on Flatpak. On multi-GPU systems use the same adapter in Steam and the terminal.
 
