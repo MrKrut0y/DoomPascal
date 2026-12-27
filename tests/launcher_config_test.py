@@ -35,6 +35,18 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(cfg.prepare(data, True), expected)
             self.assertEqual(cfg.prepare(data, False), data)
 
+    def test_validate_layers(self):
+        base = fixture() + b'\n'
+        self.assertNotIn(b'rgl_validateLayers', cfg.prepare(base, True))
+        for value in (b'0', b'1', b'"1" // keep'):
+            data = base + b'rgl_validateLayers ' + value + b'\n'
+            expected = data.replace(b'59636', b'58278') + cfg.HAGS + b' 0\n'
+            self.assertEqual(cfg.prepare(data, True), expected)
+            self.assertEqual(cfg.prepare(expected, True), expected)
+        for value in (b'2', b'01', b'true', b'1\nrgl_validateLayers 0'):
+            with self.assertRaises(cfg.ConfigError):
+                cfg.prepare(base + b'rgl_validateLayers ' + value, True)
+
     def test_reject_invalid(self):
         valid = fixture()
         for data in (b'', valid.split(b'\n', 1)[1], valid + b'\x00', valid + b'\nexec a',

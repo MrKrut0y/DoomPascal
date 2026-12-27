@@ -1,6 +1,6 @@
 """Isolated Windows transaction and live channel checks. Supply the research workspace as argv[1]."""
 from pathlib import Path
-import os, shutil, sys, tempfile, subprocess, time
+import json, os, shutil, sys, tempfile, subprocess, time
 root=Path.cwd()
 research=Path(sys.argv[1]).resolve()
 sys.path.insert(0,str(root/'tools'))
@@ -52,6 +52,61 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     print("PASS native DLL, original launcher config and rollback")
     cfg=game/p.CFG
     clean=cfg.read_bytes()
+    # Issue #3: preserve the optional flag across both legacy NVIDIA launch modes.
+    for value in (b'1',b'0'):
+        setting=b'rgl_validateLayers '+value
+        custom=clean.rstrip(b'\r\n')+b'\r\n'+setting+b'\r\n'
+        assert custom.splitlines()[17]==setting
+        cfg.write_bytes(custom)
+        for profile in ('pascal','rt_off'):
+            p.install(game,profile=profile,nvidia=True)
+            active=cfg.read_bytes()
+            assert active.splitlines()[17]==setting and active.count(b'rgl_validateLayers')==1
+            assert b'rgl_minNvidiaDriverVersion 58278' in active
+            p.restore(game)
+            assert cfg.read_bytes()==custom and not p.STATE.exists()
+    print('PASS rgl_validateLayers 0 and 1 preserved in Pascal and NVIDIA RT Off')
+    # Profiles that leave the config alone must also tolerate unknown settings.
+    extra=clean.rstrip(b'\r\n')+b'\nrgl_unknown 1\n'
+    assert len(extra.splitlines())==18
+    backup=p.HOME/cfg.name
+    saved_backup=backup.read_bytes()
+    for profile,nvidia in [('native_rt',True),('native_rt',False),
+                           ('rt_off_native',True),('rt_off_native',False),('rt_off',False)]:
+        for data in (extra,None):
+            if data is None:
+                cfg.unlink()
+            else:
+                cfg.write_bytes(data)
+            assert p.inspect(game,profile=profile,nvidia=nvidia) is None
+            p.install(game,profile=profile,nvidia=nvidia)
+            assert set(json.loads(p.STATE.read_text())[1])=={p.DLL,p.REAL}
+            assert backup.read_bytes()==saved_backup
+            if data is None:
+                assert not cfg.exists()
+            else:
+                assert cfg.read_bytes()==extra
+            cfg.write_bytes(b'// external edit')
+            p.restore(game)
+            assert cfg.read_bytes()==b'// external edit' and not p.STATE.exists()
+            assert old[:2]==[p.digest(game/n) for n in (p.DLL,p.REAL)]
+    cfg.write_bytes(extra)
+    for profile in ('pascal','rt_off'):
+        try:
+            p.install(game,profile=profile,nvidia=True)
+        except p.launcher_config.ConfigError as exc:
+            assert 'line 18' in str(exc) and not p.STATE.exists()
+        else:
+            raise AssertionError('accepted invalid config for NVIDIA patch')
+    # The previous launcher recorded an unchanged config even on native RT.
+    p.install(game,profile='native_rt')
+    saved,plans=json.loads(p.STATE.read_text())
+    plans[p.CFG]=[p.digest(cfg)]*2
+    p.STATE.write_text(json.dumps([saved,plans]))
+    cfg.write_bytes(clean)
+    p.restore(game)
+    assert not p.STATE.exists() and old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
+    print('PASS line 18, missing config, external edits, legacy session and NVIDIA guards')
     local=b'\xef\xbb\xbf// local settings\n'+clean.replace(b'\r\n',b'\n').replace(
         b'rgl_minNvidiaDriverVersion 59636', b'  rgl_minNvidiaDriverVersion\t"59636"  // local')
     local+=b'\nrgl_showHAGSStartupWarning 1\n'

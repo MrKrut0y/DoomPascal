@@ -7,14 +7,15 @@ LIMIT = 64 * 1024
 NVIDIA = b'rgl_minNvidiaDriverVersion'
 EXACT = b'rgl_driverMustBeExactMatch'
 HAGS = b'rgl_showHAGSStartupWarning'
-FLAGS = {EXACT, HAGS, b'rgl_showOBSWarning', b'rgl_showAMDStartupWarning',
-         b'rgl_showIntelStartupWarning', b'rgl_showNvidiaStartupWarning'}
+OPTIONAL_FLAGS = {HAGS, b'rgl_validateLayers'}
+FLAGS = OPTIONAL_FLAGS | {EXACT, b'rgl_showOBSWarning', b'rgl_showAMDStartupWarning',
+                          b'rgl_showIntelStartupWarning', b'rgl_showNvidiaStartupWarning'}
 VERSIONS = {NVIDIA, b'rgl_minIntelDriverMajorVersion', b'rgl_minIntelDriverMinorVersion'}
 VERSIONS.update(b'rgl_minAMDDriver' + part + b'Version' + suffix
                 for part in (b'Major', b'Minor', b'Patch')
                 for suffix in (b'', b'Win7', b'Win8'))
 ALLOWED = FLAGS | VERSIONS
-REQUIRED = ALLOWED - {HAGS}
+REQUIRED = ALLOWED - OPTIONAL_FLAGS
 SETTING = re.compile(rb'[ \t]*(rgl_[a-zA-Z0-9]+)[ \t]+("?)([0-9]{1,6})\2[ \t]*')
 
 

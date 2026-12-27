@@ -68,15 +68,22 @@ def inspect(game,verified=None,profile='pascal',nvidia=False):
     demand(digest(game/DLL) in (None,THANOS), 'Unknown local Vulkan proxy. No changes made.')
     lib=LIBS[profile]
     demand(digest(ROOT/(lib+'.dll'))==(ROOT/(lib+'.sha256')).read_text().strip(),'Package mismatch')
-    for name in [CFG,DLL,REAL]:
+    patch = profile=='pascal' or (profile=='rt_off' and nvidia)
+    targets = (DLL,REAL,CFG) if patch else (DLL,REAL)
+    for name in targets:
         p=game/name
         demand(not p.is_symlink() and p.resolve().is_relative_to(game.resolve()),'Unexpected link')
-    patch = profile=='pascal' or (profile=='rt_off' and nvidia)
-    return launcher_config.read(game/CFG,patch)
+    if patch:
+        return launcher_config.read(game/CFG,patch=True)
+    return None
 
 def install(game,verified=None,profile='pascal',nvidia=False):
-    orig,new=inspect(game,verified,profile,nvidia)
-    files={REAL:(SYSTEM/DLL).read_bytes(), CFG:new, DLL:(ROOT/(LIBS[profile]+'.dll')).read_bytes()}
+    config=inspect(game,verified,profile,nvidia)
+    files={REAL:(SYSTEM/DLL).read_bytes()}
+    if config is not None:
+        orig,new=config
+        files[CFG]=new
+    files[DLL]=(ROOT/(LIBS[profile]+'.dll')).read_bytes()
     demand(hashlib.sha256(files[REAL]).hexdigest()==(verified or (ROOT/'loader.sha256').read_text().strip()),'Vulkan loader changed.')
     plans={}
     for name,data in files.items():
@@ -100,11 +107,17 @@ def restore(game):
     if not STATE.exists():
         return
     saved,plans=json.loads(STATE.read_text())
-    demand(Path(saved)==game and set(plans)=={DLL,REAL,CFG},'Backup belongs to a different installation')
+    # Older sessions always tracked launcher.cfg, even when it was left unchanged.
+    demand(Path(saved)==game and isinstance(plans,dict) and set(plans) in ({DLL,REAL},{DLL,REAL,CFG}),
+           'Backup belongs to a different installation')
     demand(not busy(),'Close the game first and run DoomPascal.exe --restore.')
     for name in [DLL,CFG,REAL]:
-        target=game/name
+        if name not in plans:
+            continue
         before,after=plans[name]
+        if name==CFG and before==after:
+            continue
+        target=game/name
         now=digest(target)
         if now==before:
             continue
