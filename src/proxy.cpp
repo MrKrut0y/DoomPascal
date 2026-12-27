@@ -119,6 +119,16 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
         r=vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,list.data());
         if(r==VK_INCOMPLETE) continue;
         if(r!=VK_SUCCESS) return r;
+#ifdef NATIVE_OFF
+        // The RT Off device never enables micromaps. If the game sees the
+        // extension it requires vkGetMicromapBuildSizesEXT at startup (#3).
+        auto first=list.begin(),last=first+n;
+        auto end=std::remove_if(first,last,[](const VkExtensionProperties& e){
+            return lab::micromapExtension(e.extensionName);
+        });
+        if(end!=last)record("RT Off: hid %u micromap extensions",unsigned(last-end));
+        n=uint32_t(end-first);
+#endif
 #ifdef AMD_RASTER
         for(auto name:{"VK_KHR_ray_query","VK_KHR_ray_tracing_pipeline","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations","VK_KHR_pipeline_library","VK_NV_mesh_shader"}){
 #else
@@ -602,6 +612,13 @@ VkResult trace_vkCreateRayTracingPipelinesKHR(VkDevice d,VkDeferredOperationKHR 
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance,const char*);
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice,const char*);
 static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
+#ifdef NATIVE_OFF
+    // Instance lookup may return a loader trampoline even without device support.
+    if(strstr(name,"Micromap") && (capture() || launcher())){
+        record("RT Off: hidden command %s",name);
+        return nullptr;
+    }
+#endif
 #ifdef AMD_RASTER
     if(capture()){
         if(auto fn=amdRoute(name))return fn;

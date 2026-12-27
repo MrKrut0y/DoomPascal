@@ -15,12 +15,15 @@ constexpr bool nativeLibrary=true;
 #else
 constexpr bool nativeLibrary=false;
 #endif
+inline bool micromapExtension(const char* name){
+    return strstr(name,"_opacity_micromap") || strstr(name,"_displacement_micromap");
+}
 inline bool drop(const char* name,bool keepLibrary=nativeLibrary){
     // Only the legacy mode advertises a synthetic pipeline library.
     if(!strcmp(name,"VK_KHR_pipeline_library"))return !keepLibrary;
     return strstr(name,"_ray_tracing") || strstr(name,"_ray_query") ||
-        strstr(name,"_ray_position_fetch") || strstr(name,"_opacity_micromap") ||
-        strstr(name,"_displacement_micromap") || strstr(name,"_acceleration_structure") ||
+        strstr(name,"_ray_position_fetch") || micromapExtension(name) ||
+        strstr(name,"_acceleration_structure") ||
         !strcmp(name,"VK_KHR_deferred_host_operations") || !strcmp(name,"VK_EXT_pipeline_library_group_handles");
 }
 inline void features(void *p){
@@ -31,6 +34,16 @@ inline void features(void *p){
         SET(RAY_TRACING_PIPELINE_FEATURES_KHR,RayTracingPipelineFeaturesKHR,rayTracingPipeline);
         SET(ACCELERATION_STRUCTURE_FEATURES_KHR,AccelerationStructureFeaturesKHR,accelerationStructure);
 #undef SET
+#ifdef NATIVE_OFF
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT:{
+            auto &v=*(VkPhysicalDeviceOpacityMicromapFeaturesEXT*)s;
+            v.micromap=v.micromapCaptureReplay=v.micromapHostCommands=VK_FALSE;
+            break;}
+        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_PROPERTIES_EXT:{
+            auto &v=*(VkPhysicalDeviceOpacityMicromapPropertiesEXT*)s;
+            v.maxOpacity2StateSubdivisionLevel=v.maxOpacity4StateSubdivisionLevel=0;
+            break;}
+#endif
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR:{
             auto &v=*(VkPhysicalDeviceRayTracingPipelinePropertiesKHR*)s;
             v.shaderGroupHandleSize=32;v.maxRayRecursionDepth=8;v.maxShaderGroupStride=4096;
