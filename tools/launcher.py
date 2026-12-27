@@ -107,18 +107,18 @@ def main():
     print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=not sys.argv[1:] and sys.stdin.isatty()
     if interactive:
-        print(text("1  Standard launch (Enter)\n2  Skip intros\n4  RT Off without intros\n0  Exit",
-                   "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n4  RT Off без заставок\n0  Выход"))
+        print(text("1  Standard launch (Enter)\n2  Skip intros\n3  RT Off without intros\n0  Exit",
+                   "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n3  RT Off без заставок\n0  Выход"))
         try:
             while True:
                 key = input('> ').strip() or '1'
                 if key == '0':
                     return 0
-                if key in ('1', '2', '4'):
-                    args.no_intro = key in ('2', '4')
-                    args.rt_off = key == '4'
+                if key in ('1', '2', '3'):
+                    args.no_intro = key in ('2', '3')
+                    args.rt_off = key == '3'
                     break
-                print(text('Enter 1, 2, 4 or 0.', 'Введите 1, 2, 4 или 0.'))
+                print(text('Enter 1, 2, 3 or 0.', 'Введите 1, 2, 3 или 0.'))
         except (KeyboardInterrupt, EOFError):
             return 0
     if action == 'play':

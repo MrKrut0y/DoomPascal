@@ -42,10 +42,10 @@ If several adapters qualify, the launcher prioritizes RT Performance, then Pasca
 |---|---|
 | 1 or Enter | Standard launch |
 | 2 | Skip startup videos |
-| 4 | RT Off without startup videos |
+| 3 | RT Off without startup videos |
 | 0 | Exit |
 
-Options **1** and **2** select the GPU profile automatically. Option **4** enables experimental RT Off for one launch and skips the startup videos. If your GPU already uses RT Off automatically, **2** and **4** launch the game the same way.
+Options **1** and **2** select the GPU profile automatically. Option **3** enables experimental RT Off for one launch and skips the startup videos. If your GPU already uses RT Off automatically, **2** and **3** launch the game the same way.
 
 **Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
 

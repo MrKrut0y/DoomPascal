@@ -8,7 +8,7 @@ Run `DoomPascal.exe --diagnose` to check GPUs before launching. Only the GTX 108
 
 The portable launcher targets Steam build 27066359. It checks the game executables, launcher configuration and Vulkan loader before making changes. It uses a separate proxy with no bundled game shaders. Tested hardware and gameplay observations are documented in the guides.
 
-Start Steam and open **DoomPascal.exe**. Press **1** or **Enter** for standard launch, **2** to skip startup videos, **4** for experimental RT Off without startup videos, or **0** to exit. Keep the console open until the original files are restored.
+Start Steam and open **DoomPascal.exe**. Press **1** or **Enter** for standard launch, **2** to skip startup videos, **3** for experimental RT Off without startup videos, or **0** to exit. Keep the console open until the original files are restored.
 
 - `DoomPascal.exe --rt-off` selects RT Off for a single launch.
 - `DoomPascal.exe --no-intro` starts the game without startup videos.

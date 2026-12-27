@@ -25,19 +25,20 @@ def choose(key, *options):
         assert launcher.main() == 0
         if not options:
             rows=output.getvalue().splitlines()[1:5]
-            if key in ('','1','2','4','0'):assert prompt.call_count==1
-            assert [line.split()[0] for line in rows]==['1','2','4','0'],rows
+            if key in ('','1','2','3','0'):assert prompt.call_count==1
+            assert [line.split()[0] for line in rows]==['1','2','3','0'],rows
+            assert rows[2] == ('3  RT Off без заставок' if launcher.RU else '3  RT Off without intros')
             assert 'D  ' not in output.getvalue() and ', D ' not in output.getvalue()
         return run.call_args
 
 
 for russian in (False, True):
     with patch.object(launcher,'RU',russian):
-        for key in ('0','3','5','6','x'):
+        for key in ('0','4','5','6','x'):
             assert choose(key) is None
         assert choose('').kwargs==choose('1').kwargs==dict(no_intro=False,baseline=False,off=False)
         assert choose('2').kwargs==choose(None,'--no-intro').kwargs==dict(no_intro=True,baseline=False,off=False)
-        assert choose('4').kwargs==choose(None,'--rt-off','--no-intro').kwargs==dict(no_intro=True,baseline=False,off=True)
+        assert choose('3').kwargs==choose(None,'--rt-off','--no-intro').kwargs==dict(no_intro=True,baseline=False,off=True)
         assert choose('1').args[0]==choose('2').args[0]=='play'
         for key in ('D','d','в','В'):
             assert choose(key) is None
@@ -65,4 +66,4 @@ with tempfile.TemporaryDirectory() as tmp:
         assert struct.unpack_from('<4Q',stats.view,rtstats.COUNTERS.size)==(1,0,0,0)
         assert stats.finish()['fps_limit']==0
     assert not list(queue.iterdir())
-print('PASS single menu 1/2/4/0, CLI, FIFO, no cap or profiling, cleanup')
+print('PASS single menu 1/2/3/0, CLI, FIFO, no cap or profiling, cleanup')
