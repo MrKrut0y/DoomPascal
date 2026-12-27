@@ -12,7 +12,9 @@ The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest
 
 ## Windows · GPU checks
 
-**DoomPascal 0.4.0 is a pre-release.** Gameplay has been verified on the GTX 1080 Ti. Support for other GPUs and Proton is experimental. [Linux instructions](#linux).
+**DoomPascal 0.4.0 is a pre-release.** I tested the game on the **GTX 1080 Ti**. The game is also [confirmed](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938) to work on the **GTX 1080**.
+
+Support for other GPUs and Proton is experimental. [Linux instructions](#linux).
 
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
