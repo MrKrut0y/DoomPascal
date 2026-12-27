@@ -17,7 +17,11 @@ allvk=exports(loader)
 wrapped=set(('vkGetInstanceProcAddr vkGetDeviceProcAddr vkEnumerateDeviceExtensionProperties '
              'vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceFeatures2 vkGetPhysicalDeviceProperties '
              'vkGetPhysicalDeviceProperties2 vkGetPhysicalDeviceFormatProperties2 vkCreateDevice '
-             'vkCreateShaderModule vkCreateGraphicsPipelines vkCreateComputePipelines vkCreateInstance').split())
+             'vkCreateShaderModule vkCreateGraphicsPipelines vkCreateComputePipelines vkCreateInstance '
+             'vkAcquireNextImageKHR vkAcquireNextImage2KHR vkGetDeviceQueue vkGetDeviceQueue2 '
+             'vkDestroyDevice vkDestroySemaphore vkQueueSubmit vkQueueSubmit2 '
+             'vkCreateCommandPool vkDestroyCommandPool vkAllocateCommandBuffers vkFreeCommandBuffers vkBeginCommandBuffer vkCmdBindPipeline vkCmdDispatch vkCmdDispatchBase vkCmdDispatchIndirect vkCmdBeginRenderPass vkCmdEndRenderPass vkCmdBeginRenderPass2 vkCmdEndRenderPass2 vkCmdBeginRendering vkCmdEndRendering '
+             'vkCreateSwapchainKHR vkQueuePresentKHR').split())
 assert wrapped<=allvk.keys()
 modes=['observe','launcher','capture','pipeline','meshcheck','collect']
 selected=sys.argv[1:] or modes

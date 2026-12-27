@@ -1,11 +1,12 @@
-# DoomPascal 0.2.0 · Windows x64
+# DoomPascal 0.3.0 · Windows x64
 
 [English installation guide](README.md) · [Инструкция на русском](README.ru.md)
 
 The portable launcher targets Steam build 27066359. It checks the game executables, launcher configuration and Vulkan loader before making changes. It uses a separate proxy with no bundled game shaders. Tested hardware and gameplay observations are documented in the guides.
 
-Double-click `DoomPascal.exe` with Steam running. The console reports shader processing, cache hits and errors. Keep it open until the game exits and restoration completes.
+Start Steam and open **DoomPascal.exe**. Press **1** or **Enter** for a normal launch, **2** to skip startup videos, or **0** to exit. Both launch modes use the same shader cache. Keep the console open until the original files are restored.
 
+- `DoomPascal.exe --no-intro` starts the game without startup videos.
 - `DoomPascal.exe --check` verifies compatibility without starting the game.
 - `DoomPascal.exe --restore` restores the original files after an interruption. Close DOOM and its launcher first.
 

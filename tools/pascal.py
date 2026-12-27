@@ -2,7 +2,8 @@
 import concurrent.futures as futures
 import ctypes, hashlib, json, os, re, subprocess, sys, time, winreg
 from pathlib import Path
-import promote, translate as tr
+import promote, translate as tr, preload, rtstats
+from gameprocess import processes
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -16,7 +17,7 @@ EXES = {'DOOMTheDarkAges.exe':'80ae52b96b0060122a8b4ea402490b838e5b791c5d5d2f161
         'idTechLauncher.exe':'6c71b3d6d010d5a8035bda88e002105ab8c00eea20589f338b12511fccaf71cc'}
 FLAGS = '-applaunch 3017860 +r_allowRayTracingOnOlderGPUs 1 +r_rayTraceOpaqueUseRayQueries 0 +r_irradianceVolume 0 +r_raytracedReflections 0'.split()
 STATE = HOME/'session.json'
-tr.queue=Path('build/channel-v2')
+tr.queue=Path('build/channel-v3')
 
 def demand(ok, reason):
     if not ok:
@@ -51,14 +52,8 @@ def locate():
         return steam/'steam.exe', lib/'steamapps/common'/name
     raise RuntimeError('Steam installation of DOOM The Dark Ages not found.')
 
-def processes():
-    listing = subprocess.check_output([SYSTEM/'tasklist.exe','/fo','csv','/nh'],timeout=15,
-                                      creationflags=subprocess.CREATE_NO_WINDOW)
-    demand(b'","' in listing, 'Cannot read Windows process list.')
-    return {line.split(b'"')[1].lower() for line in listing.splitlines() if line.startswith(b'"')}
-
 def busy():
-    return bool(processes() & {n.lower().encode() for n in EXES})
+    return bool(processes() & {n.lower() for n in EXES})
 
 def inspect(game):
     for name, expected in {**EXES,CFG:ORIGINAL}.items():
@@ -145,25 +140,40 @@ def prepare():
                     continue
 
 def cleanup():
-    # Only session traffic in the dedicated v2 queue. Never remove cache or backups.
+    # Only session traffic in the dedicated v3 queue. Never remove cache or backups.
     if not tr.queue.is_dir() or tr.queue.is_symlink() or tr.queue.is_junction():
         return
-    if tr.queue.resolve() != HOME.resolve()/'build/channel-v2':
+    if tr.queue.resolve() != HOME.resolve()/'build/channel-v3':
         return
     for f in tr.queue.iterdir():
-        if re.fullmatch(r'\d+-\d+-\d+\.(request|output|failed|writing|part)',f.name):
+        if re.fullmatch(r'\d+-\d+-\d+(?:-ray)?\.(request|output|failed|writing|part)',f.name):
             try:
                 if f.is_file() and not f.is_symlink():
                     f.unlink()
             except OSError:
                 continue
 
-def serve(launch,notify=lambda *args:None):
-    prepare()
+def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
+    if not prepared:
+        prepare()
     cleanup()
+    started=time.monotonic()
+    with preload.session(tr,fast) as (loaded,hits):
+        setup=time.monotonic()-started
+        notify('preloaded',loaded,round(setup,2))
+        try:
+            with rtstats.session(tr.queue) as stats:
+                return pump(launch,notify,hits,loaded,setup,stats)
+        finally:
+            if not busy():
+                cleanup()
+
+def pump(launch,notify,hits,loaded,setup,stats):
     seen=set(tr.queue.glob('*.request'))
     pending={}
     active=False
+    warm=0
+    last_change=0.0
     last=0
     start=time.monotonic()
     total=cached=errors=0
@@ -172,7 +182,9 @@ def serve(launch,notify=lambda *args:None):
     with futures.ThreadPoolExecutor(5) as pool:
         while True:
             for path in tr.queue.glob('*.request'):
-                if path not in seen and tr.pattern.fullmatch(path.name):
+                if path in seen:
+                    continue
+                if tr.pattern.fullmatch(path.name):
                     seen.add(path)
                     pending[pool.submit(tr.process,path)]=path
             for job in list(pending):
@@ -195,23 +207,40 @@ def serve(launch,notify=lambda *args:None):
                     path.unlink(missing_ok=True)
                 except OSError:
                     pass
-                notify('running',total,cached,errors)
+                last_change=time.monotonic()-start
+                notify('running',total+warm,cached+warm,errors)
             now=time.monotonic()
+            current=hits()
+            if current!=warm:
+                warm=current
+                last_change=now-start
+                notify('running',total+warm,cached+warm,errors)
             if now-last>1:
                 last=now
                 if busy():
                     if not active:
-                        notify('running',total,cached,errors)
+                        notify('running',total+warm,cached+warm,errors)
                     active=True
                 elif active and not pending:
-                    cleanup()
+                    report=dict(version="0.3.0",preloaded=loaded,preload_seconds=round(setup,3),
+                                memory_hits=warm,file_hits=cached,requests=total,errors=errors,
+                                processed=warm+total,last_shader_seconds=round(last_change,3),
+                                session_seconds=round(now-start,3))
+                    report['shader_pass']='base'
+                    report['profile']=stats.finish()
+                    payload=json.dumps(report,indent=2).encode()
+                    atomic(HOME/'evidence/last-session-030.json',payload)
+                    notify('summary',warm,cached,total-cached-errors,errors)
                     demand(not errors,'Shader conversion failed. See evidence/local.jsonl')
                     return
                 elif now-start>180 and not active:
                     raise RuntimeError('Steam did not start the game within 3 minutes.')
-            time.sleep(.008 if not total or pending or now-start<90 else .04)
+            time.sleep(.008 if pending or now-start<90 else .04)
 
-def run(action,notify=lambda *args:None):
+def launch_flags(no_intro=False):
+    return FLAGS + ['+r_skipImageDiscards', '1'] + (['+com_skipIntroVideo','1'] if no_intro else [])
+
+def run(action,notify=lambda *args:None,no_intro=False):
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -235,10 +264,14 @@ def run(action,notify=lambda *args:None):
             cleanup()
             return 'restored' if had_session else 'clean'
         demand(action=='play','Invalid action')
-        demand(b'steam.exe' in processes(),'Start Steam first.')
+        demand('steam.exe' in processes(),'Start Steam first.')
+        inspect(game)
+        prepare()
+        demand(not busy(),'Close DOOM and the game launcher first.')
         try:
             install(game)
-            serve(lambda:subprocess.Popen([steam,*FLAGS],cwd=steam.parent),notify)
+            flags=launch_flags(no_intro)
+            serve(lambda:subprocess.Popen([steam,*flags],cwd=steam.parent),notify,prepared=True)
         finally:
             if STATE.exists():
                 notify('restoring')

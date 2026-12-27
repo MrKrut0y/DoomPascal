@@ -1,4 +1,4 @@
-"""DoomPascal 0.2.0 console launcher for Windows."""
+"""DoomPascal 0.3.0 console launcher for Windows."""
 import argparse
 import ctypes
 import sys
@@ -35,6 +35,13 @@ ERRORS = {
 
 
 def report(event, *counts):
+    if event == 'preloaded':
+        print(text('Preloaded {} verified shaders in {} s.', 'Проверено и загружено в память шейдеров: {} за {} с.').format(*counts),flush=True)
+        return
+    if event == 'summary':
+        print(text('\nMemory: {}   Disk: {}   Converted: {}   Errors: {}',
+                   '\nИз памяти: {}   С диска: {}   Преобразовано: {}   Ошибок: {}').format(*counts),flush=True)
+        return
     if event == 'running':
         total, cached, errors = counts
         if total == 0:
@@ -48,7 +55,7 @@ def report(event, *counts):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=text(
+    parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
         'Start DOOM through Steam. Checks and recovery are automatic.',
         'Запуск DOOM через Steam с автоматической проверкой и восстановлением.'))
     actions = parser.add_mutually_exclusive_group()
@@ -56,27 +63,49 @@ def main():
                          help=text('Check files only', 'Только проверить файлы'))
     actions.add_argument('--restore', action='store_true',
                          help=text('Restore files without launching', 'Восстановить файлы без запуска игры'))
+    parser.add_argument('--no-intro', action='store_true',
+                        help=text('Skip startup videos', 'Пропустить стартовые заставки'))
     args = parser.parse_args()
+    if args.restore and args.no_intro:
+        parser.error('--restore must be used alone')
     action = 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal 0.2.0  |  DOOM: The Dark Ages', flush=True)
+    print('DoomPascal 0.3.0  |  DOOM: The Dark Ages', flush=True)
+    if not sys.argv[1:] and sys.stdin.isatty():
+        print(text("1  Standard launch (Enter)\n2  Skip intros\n0  Exit",
+                   "1  Обычный запуск (Enter)\n2  Запуск без заставок\n0  Выход"))
+        try:
+            while True:
+                key = input('> ').strip() or '1'
+                if key == '0':
+                    return 0
+                if key in ('1', '2'):
+                    args.no_intro = key == '2'
+                    break
+                print(text('Enter 1, 2 or 0.', 'Введите 1, 2 или 0.'))
+        except (KeyboardInterrupt, EOFError):
+            return 0
+    if action == 'check':
+        print('Steam:', *pascal.launch_flags(args.no_intro), flush=True)
     if action == 'play':
-        print(text('Keep this console open until the game exits.',
-                   'Не закрывайте консоль до выхода из игры.'), flush=True)
+        print(text('Keep this console open until the game exits and the original files are restored.',
+                   'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
     try:
-        report(pascal.run(action, report))
+        report(pascal.run(action, report, no_intro=args.no_intro))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
-        print('\n' + (ERRORS.get(reason, reason) if RU else reason), flush=True)
+        message = ERRORS.get(reason, reason) if RU else reason
+        command = 'DoomPascal.exe'
+        print('\n' + message.replace('DoomPascal.exe', command), flush=True)
         if pascal.STATE.exists():
-            print(text('After closing the game, run DoomPascal.exe --restore.',
-                       'После закрытия игры выполните DoomPascal.exe --restore.'))
-        if not sys.argv[1:] and sys.stdin.isatty():
+            print(text(f'After closing the game, run {command} --restore.',
+                       f'После закрытия игры выполните {command} --restore.'))
+        if action == 'play' and sys.stdin.isatty():
             try:
                 input(text('Press Enter to close.', 'Нажмите Enter для выхода.'))
             except (EOFError, KeyboardInterrupt):
                 pass
         return 1
-    if not sys.argv[1:] and sys.stdout.isatty():
+    if action == 'play' and sys.stdout.isatty():
         time.sleep(3)
     return 0
 

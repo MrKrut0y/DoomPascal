@@ -1,10 +1,12 @@
 #pragma once
 #include <string>
-#ifndef PORTABLE
+#ifdef PORTABLE
+#include "preload.hpp"
+#else
 #include "../build/channel_path.hpp"
 #endif
 // Single-use names in a private workspace folder. No network or process launch.
-static bool translate(const uint32_t *input,size_t bytes,std::vector<uint32_t>& result){
+static bool translate(const uint32_t *input,size_t bytes,std::vector<uint32_t>& result,bool validateRay=false){
     if(bytes<20 || bytes%4 || bytes>4194304 || input[0]!=0x07230203)return false;
     static std::atomic<unsigned> serial{};
     auto id=serial.fetch_add(1);
@@ -12,11 +14,14 @@ static bool translate(const uint32_t *input,size_t bytes,std::vector<uint32_t>& 
     wchar_t root[MAX_PATH]{};
     DWORD len=GetEnvironmentVariableW(L"LOCALAPPDATA",root,MAX_PATH);
     if(!len || len>MAX_PATH-90)return false;
-    std::wstring queuePath=std::wstring(root)+L"\\DoomPascalAlpha1\\build\\channel-v2\\";
+    std::wstring queuePath=std::wstring(root)+L"\\DoomPascalAlpha1\\build\\channel-v3\\";
+    static const WarmCache cache(queuePath);
+    if(!validateRay && cache.lookup(input,bytes,result))return true;
 #else
     if(id>=400)return false;
 #endif
     std::wstring base=queuePath+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L"-"+std::to_wstring(id);
+    if(validateRay)base+=L"-ray";
     auto tmp=base+L".writing",request=base+L".request",out=base+L".output",fail=base+L".failed";
     HANDLE h=CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if(h==INVALID_HANDLE_VALUE)return false;

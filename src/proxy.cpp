@@ -167,7 +167,118 @@ static bool stopPipelines(uint32_t n,VkPipeline *out){
     std::fill_n(out,n,VK_NULL_HANDLE);
     return true;
 }
+#include "rtstats.hpp"
+#include "display.hpp"
+#include "pacing.hpp"
+#include "rtprobe.hpp"
+#include "queues.hpp"
+#include "gpu.hpp"
+// This game also imports core commands directly from the DLL.
+using DirectQueues=queues::Hooks<2>;
 extern "C" {
+VkResult trace_vkCreateCommandPool(VkDevice d,const VkCommandPoolCreateInfo* ci,const VkAllocationCallbacks* a,VkCommandPool* out){
+    auto r=vkCreateCommandPool(d,ci,a,out);
+    if(r==VK_SUCCESS)gpustats::created(d,ci,*out);
+    return r;
+}
+void trace_vkDestroyCommandPool(VkDevice d,VkCommandPool p,const VkAllocationCallbacks* a){
+    if(p)gpustats::release(d,p);
+    vkDestroyCommandPool(d,p,a);
+}
+VkResult trace_vkAllocateCommandBuffers(VkDevice d,const VkCommandBufferAllocateInfo* ci,VkCommandBuffer* out){
+    auto r=vkAllocateCommandBuffers(d,ci,out);
+    if(r==VK_SUCCESS)gpustats::allocated(d,ci,out);
+    return r;
+}
+void trace_vkFreeCommandBuffers(VkDevice d,VkCommandPool pool,uint32_t n,const VkCommandBuffer* list){
+    gpustats::freeing(d,n,list);
+    vkFreeCommandBuffers(d,pool,n,list);
+}
+VkResult trace_vkBeginCommandBuffer(VkCommandBuffer cb,const VkCommandBufferBeginInfo* ci){
+    auto r=vkBeginCommandBuffer(cb,ci);
+    if(r==VK_SUCCESS)gpustats::begin(cb,ci);
+    return r;
+}
+void trace_vkCmdBindPipeline(VkCommandBuffer cb,VkPipelineBindPoint point,VkPipeline pipeline){
+    if(point==VK_PIPELINE_BIND_POINT_COMPUTE)gpustats::bind(cb,pipeline);
+    vkCmdBindPipeline(cb,point,pipeline);
+}
+void trace_vkCmdDispatch(VkCommandBuffer cb,uint32_t x,uint32_t y,uint32_t z){
+    bool timed=gpustats::start(cb,gpustats::compute);
+    vkCmdDispatch(cb,x,y,z);
+    if(timed)gpustats::finish(cb,gpustats::compute);
+}
+void trace_vkCmdDispatchBase(VkCommandBuffer cb,uint32_t a,uint32_t b,uint32_t c,uint32_t x,uint32_t y,uint32_t z){
+    bool timed=gpustats::start(cb,gpustats::compute);
+    vkCmdDispatchBase(cb,a,b,c,x,y,z);
+    if(timed)gpustats::finish(cb,gpustats::compute);
+}
+void trace_vkCmdDispatchIndirect(VkCommandBuffer cb,VkBuffer buffer,VkDeviceSize offset){
+    bool timed=gpustats::start(cb,gpustats::compute);
+    vkCmdDispatchIndirect(cb,buffer,offset);
+    if(timed)gpustats::finish(cb,gpustats::compute);
+}
+void trace_vkCmdBeginRenderPass(VkCommandBuffer cb,const VkRenderPassBeginInfo* info,VkSubpassContents c){
+    gpustats::start(cb,gpustats::graphics);
+    vkCmdBeginRenderPass(cb,info,c);
+}
+void trace_vkCmdEndRenderPass(VkCommandBuffer cb){
+    vkCmdEndRenderPass(cb);
+    gpustats::finish(cb,gpustats::graphics);
+}
+void trace_vkCmdBeginRenderPass2(VkCommandBuffer cb,const VkRenderPassBeginInfo* info,const VkSubpassBeginInfo* b){
+    gpustats::start(cb,gpustats::graphics);
+    vkCmdBeginRenderPass2(cb,info,b);
+}
+void trace_vkCmdEndRenderPass2(VkCommandBuffer cb,const VkSubpassEndInfo* b){
+    vkCmdEndRenderPass2(cb,b);
+    gpustats::finish(cb,gpustats::graphics);
+}
+void trace_vkCmdBeginRendering(VkCommandBuffer cb,const VkRenderingInfo* info){
+    if(!(info->flags&(VK_RENDERING_SUSPENDING_BIT|VK_RENDERING_RESUMING_BIT)))gpustats::start(cb,gpustats::graphics);
+    vkCmdBeginRendering(cb,info);
+}
+void trace_vkCmdEndRendering(VkCommandBuffer cb){
+    vkCmdEndRendering(cb);
+    gpustats::finish(cb,gpustats::graphics);
+}
+VkResult trace_vkAcquireNextImageKHR(VkDevice d,VkSwapchainKHR c,uint64_t t,VkSemaphore sem,VkFence f,uint32_t* i){
+    if(queues::tracksImages(queues::mode()))return DirectQueues::image(d,c,t,sem,f,i);
+    return vkAcquireNextImageKHR(d,c,t,sem,f,i);
+}
+VkResult trace_vkAcquireNextImage2KHR(VkDevice d,const VkAcquireNextImageInfoKHR* info,uint32_t* i){
+    if(queues::tracksImages(queues::mode()))return DirectQueues::image2(d,info,i);
+    return vkAcquireNextImage2KHR(d,info,i);
+}
+void trace_vkDestroySemaphore(VkDevice d,VkSemaphore sem,const VkAllocationCallbacks* a){
+    if(queues::mode()==rtstats::acquire)return DirectQueues::drop(d,sem,a);
+    vkDestroySemaphore(d,sem,a);
+}
+void trace_vkGetDeviceQueue(VkDevice d,uint32_t family,uint32_t index,VkQueue* q){
+    if(queues::usesMarker(queues::mode()))return DirectQueues::queue(d,family,index,q);
+    vkGetDeviceQueue(d,family,index,q);
+}
+void trace_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2* info,VkQueue* q){
+    if(queues::usesMarker(queues::mode()))return DirectQueues::queue2(d,info,q);
+    vkGetDeviceQueue2(d,info,q);
+}
+void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
+    gpustats::release(d,VK_NULL_HANDLE);
+    if(queues::usesMarker(queues::mode()))return DirectQueues::release(d,a);
+    vkDestroyDevice(d,a);
+}
+VkResult trace_vkQueueSubmit(VkQueue q,uint32_t n,const VkSubmitInfo* b,VkFence f){
+    gpustats::submitting(n,b);
+    auto m=queues::mode();
+    if(m==rtstats::acquire || queues::usesMarker(m))return DirectQueues::send(q,n,b,f);
+    return vkQueueSubmit(q,n,b,f);
+}
+VkResult trace_vkQueueSubmit2(VkQueue q,uint32_t n,const VkSubmitInfo2* b,VkFence f){
+    gpustats::submitting(n,b);
+    auto m=queues::mode();
+    if(m==rtstats::acquire || queues::usesMarker(m))return DirectQueues::send2<false>(q,n,b,f);
+    return vkQueueSubmit2(q,n,b,f);
+}
 VkResult trace_vkCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out){
     record("instance launcher=%d buildMode=%d api=%u",int(launcher()),LAUNCHER_TEST,ci->pApplicationInfo?ci->pApplicationInfo->apiVersion:0);
     auto r=vkCreateInstance(ci,a,out);record("instance result=%d",r);return r;
@@ -269,9 +380,16 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
             }
         }
     }
-    auto r=vkCreateDevice(g,&local,a,out);record("vkCreateDevice result=%d",r);return r;
+    auto r=vkCreateDevice(g,&local,a,out);
+    if(r==VK_SUCCESS && capture() && testGPU(g)){
+        display::physical.store(g);
+        display::logical.store(*out);
+    }
+    record("vkCreateDevice result=%d",r);return r;
 }
 VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *ci,const VkAllocationCallbacks *a,VkShaderModule *out){
+    auto original=ci->pCode;
+    auto tag=gpustats::enabled()?gpustats::identity(ci):0;
 #if defined(REPLAY) || defined(LIVE)
     VkShaderModuleCreateInfo local=*ci;
 #endif
@@ -299,25 +417,68 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
     }
 #endif
     if(!accepted && capture()){rejectedModule=true;record("capture STOP shader");*out=VK_NULL_HANDLE;return VK_ERROR_FEATURE_NOT_PRESENT;}
+#ifdef PORTABLE
+    // Apply only after normal compatibility translation, including memory hits.
+    std::vector<uint32_t> masked;
+    if(rtstats::experiment()){
+        try{
+            unsigned sites=rtprobe::mask(ci->pCode,ci->codeSize,masked);
+            if(sites){
+                std::vector<uint32_t> verified;
+                if(translate(masked.data(),ci->codeSize,verified,true) && verified==masked){
+                    local.pCode=masked.data();
+                    ci=&local;
+                    rtstats::add(rtstats::rayModules);
+                    rtstats::add(rtstats::raySites,sites);
+                }else rtstats::add(rtstats::rayFallback);
+            }
+        }catch(...){rtstats::add(rtstats::rayFallback);}
+    }
+#endif
     auto r=vkCreateShaderModule(d,ci,a,out);record("shader result=%d module=%p",r,r==VK_SUCCESS?(void*)*out:nullptr);
+    if(r==VK_SUCCESS)gpustats::module(d,*out,tag,original!=ci->pCode);
     if(r!=VK_SUCCESS && capture())rejectedModule=true;
     return r;
 }
 VkResult trace_vkCreateSwapchainKHR(VkDevice d,const VkSwapchainCreateInfoKHR *info,const VkAllocationCallbacks *a,VkSwapchainKHR *o){
     auto fn=(PFN_vkCreateSwapchainKHR)vkGetDeviceProcAddr(d,"vkCreateSwapchainKHR");
     if(!fn)return VK_ERROR_EXTENSION_NOT_PRESENT;
-    auto r=fn(d,info,a,o);
-    record("swapchain width=%u height=%u format=%d mode=%d result=%d",
-        info->imageExtent.width,info->imageExtent.height,info->imageFormat,info->presentMode,r);
+    const auto stats=rtstats::counters();
+    const bool requested=stats && (stats[rtstats::count]>=rtstats::fifo && stats[rtstats::count]<=rtstats::onImage);
+    auto local=*info;
+    if(requested && display::canUseFifo(d,*info))local.presentMode=VK_PRESENT_MODE_FIFO_KHR;
+    // A call can retire oldSwapchain even on failure. Never try creation twice.
+    auto r=fn(d,&local,a,o);
+    if(requested){
+        bool active=r==VK_SUCCESS && local.presentMode==VK_PRESENT_MODE_FIFO_KHR;
+        rtstats::add(active?rtstats::fifoActive:rtstats::fifoSkipped);
+    }
+    record("swapchain width=%u height=%u format=%d mode=%d result=%d original=%d fifo=%d",
+        info->imageExtent.width,info->imageExtent.height,info->imageFormat,local.presentMode,r,
+        info->presentMode,int(requested));
     return r;
 }
 VkResult trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR *info){
-    auto fn=(PFN_vkQueuePresentKHR)GetProcAddress(GetModuleHandleW(L"vulkan-1_real.dll"),"vkQueuePresentKHR");
-    if(!fn)return VK_ERROR_EXTENSION_NOT_PRESENT;
-    auto r=fn(q,info);
-    static std::atomic<unsigned> frames{};
-    auto i=frames.fetch_add(1);
-    if(i<3 || i%300==0 || r!=VK_SUCCESS)record("present index=%u result=%d",i,r);
+    const auto stats=rtstats::counters();
+    if(stats && stats[rtstats::count]==rtstats::paced){
+        static pacing::Limiter limiter(stats[rtstats::count+2]);
+        if(auto us=limiter.waitUs()){
+            rtstats::add(rtstats::pacedWaits);
+            rtstats::add(rtstats::waitUs,us);
+        }
+    }
+    // Imported from the verified sibling loader, like vkCreateGraphicsPipelines.
+    if(gpustats::enabled() && stats[rtstats::present]%gpustats::stride==0)rtstats::add(rtstats::gpuSamples);
+    rtstats::presentInterval();
+    auto r=vkQueuePresentKHR(q,info);
+    if((queues::usesMarker(queues::mode())) && (r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR))queues::after(q,info);
+    rtstats::add(rtstats::present);
+    if(r!=VK_SUCCESS && r!=VK_SUBOPTIMAL_KHR)rtstats::add(rtstats::errors);
+    if(!stats || rtstats::detailed()){
+        static std::atomic<unsigned> frames{};
+        auto i=frames.fetch_add(1);
+        if(i<3 || i%300==0 || r!=VK_SUCCESS)record("present index=%u result=%d",i,r);
+    }else if(r!=VK_SUCCESS && r!=VK_SUBOPTIMAL_KHR)record("present result=%d",r);
     return r;
 }
 VkResult trace_vkGetDeferredOperationResultKHR(VkDevice d,VkDeferredOperationKHR op){
@@ -333,7 +494,9 @@ VkResult trace_vkCreateGraphicsPipelines(VkDevice d,VkPipelineCache c,uint32_t n
 VkResult trace_vkCreateComputePipelines(VkDevice d,VkPipelineCache c,uint32_t n,const VkComputePipelineCreateInfo *i,const VkAllocationCallbacks *a,VkPipeline *o){
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;
     for(unsigned j=0;j<n;j++)if(!stageInfo(i[j].stage)&&capture()){std::fill_n(o,n,VK_NULL_HANDLE);return VK_ERROR_FEATURE_NOT_PRESENT;}
-    auto r=vkCreateComputePipelines(d,c,n,i,a,o);record("compute n=%u result=%d",n,r);return r;
+    auto r=vkCreateComputePipelines(d,c,n,i,a,o);
+    if(r==VK_SUCCESS)gpustats::createdPipelines(d,n,i,o);
+    record("compute n=%u result=%d",n,r);return r;
 }
 VkResult trace_vkCreateRayTracingPipelinesKHR(VkDevice d,VkDeferredOperationKHR defer,VkPipelineCache c,uint32_t n,const VkRayTracingPipelineCreateInfoKHR *i,const VkAllocationCallbacks *a,VkPipeline *o){
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;
@@ -355,13 +518,32 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     WRAP(vkCreateComputePipelines);WRAP(vkCreateRayTracingPipelinesKHR);
     WRAP(vkQueuePresentKHR);WRAP(vkCreateSwapchainKHR);
     WRAP(vkGetDeferredOperationResultKHR);
+    if(gpustats::enabled()){
+        WRAP(vkCreateCommandPool);
+        WRAP(vkDestroyCommandPool);
+        WRAP(vkAllocateCommandBuffers);
+        WRAP(vkFreeCommandBuffers);
+        WRAP(vkBeginCommandBuffer);
+        WRAP(vkCmdBindPipeline);
+        WRAP(vkCmdDispatch);
+        WRAP(vkCmdDispatchBase);
+        WRAP(vkCmdDispatchIndirect);
+        WRAP(vkCmdBeginRenderPass);
+        WRAP(vkCmdEndRenderPass);
+        WRAP(vkCmdBeginRenderPass2);
+        WRAP(vkCmdEndRenderPass2);
+        WRAP(vkCmdBeginRendering);
+        WRAP(vkCmdEndRendering);
+    }
 #undef WRAP
     return real;
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
-    auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);return redirect(n,fn);
+    auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
+    return redirect(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn)));
 }
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
-    auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);return redirect(n,fn);
+    auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
+    return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
 }
 }

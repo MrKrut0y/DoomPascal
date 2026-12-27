@@ -49,7 +49,7 @@ run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--con
     '--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 # Package only the reviewed files, even on a rebuild in a used directory.
 from zipfile import ZipFile,ZIP_DEFLATED
-archive=Path('DoomPascal-0.2.0.zip')
+archive=Path('DoomPascal-0.3.0.zip')
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     for name in ['DoomPascal.exe','README.md','README.ru.md','evidence/gameplay.png']:
         z.write(dist/name,'DoomPascal/'+name)

@@ -4,31 +4,46 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**Around 64 FPS at 1080p on the lowest settings** (Handheld PC preset). The screenshot shows 1920×1080 with TAA, resolution scaling off and frame generation off.
+An earlier gameplay test showed **around 64 FPS at 1080p on the lowest settings** (Handheld PC preset). The screenshot shows 1920×1080 with TAA, resolution scaling off and frame generation off.
 
 ![GTX 1080 Ti gameplay at 1920×1080 with the counter showing 64 FPS](evidence/gameplay.png)
 
-[Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Download the mod](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases)
+[Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Public releases](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases)
 
-Menus and cutscenes may flicker.
+## What's new in 0.3.0
 
-## Install and play · 0.2.0
+You can now skip startup videos. On subsequent launches the mod verifies cached shaders and preloads them into memory (up to 192 MiB). It can reuse the 0.2.0 cache. If preloading is unavailable, the mod falls back to the disk cache.
+
+## Install and play · 0.3.0
 
 1. Install DOOM: The Dark Ages through Steam. Close the game and its launcher. Back up your saves.
-2. In [Releases](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases), open the release for 0.2.0. Under **Assets**, download **DoomPascal-0.2.0.zip**. The source archives are for developers.
-3. Extract the entire ZIP to a new folder outside the game directory, such as `C:\Games\DoomPascal`. No Python installation, separate wrapper or manual DLL copying is required.
-4. Start Steam normally, without administrator privileges. Double-click **DoomPascal.exe**. It finds the game, checks the files, backs up the files it will change and starts DOOM through Steam.
+2. Use **DoomPascal-0.3.0.zip**. No Python installation is required.
+3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
+4. Start Steam normally, without administrator privileges. Double-click **DoomPascal.exe**, enter a mode number and press Enter. It finds the game, checks the files, backs up the files it will change and starts DOOM through Steam.
 5. Leave the console open while playing. The first launch can take several minutes. The console shows the number of shaders processed, cache hits and errors.
-6. Exit the game normally. Wait for the console to confirm that the original files were restored. Use **DoomPascal.exe** for each subsequent launch.
+6. Exit the game normally. Wait for the console to confirm that the original files were restored. Open **DoomPascal.exe** each time.
+
+### Launch modes
+
+| Key | Action |
+|---|---|
+| 1 or Enter | Standard launch |
+| 2 | Skip startup videos |
+| 0 | Exit |
+
+Both modes use the same shaders. Where Vulkan FIFO is available, your display refresh rate may limit FPS.
+
+**Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
 
 ### Checks, recovery and removal
 
-Open PowerShell in the folder containing the EXE for these optional commands.
+Open PowerShell in the folder containing `DoomPascal.exe`.
 
 | Command | Purpose |
 |---|---|
-| `.\DoomPascal.exe --check` | Check the game files and Vulkan loader without starting the game. |
-| `.\DoomPascal.exe --restore` | Restore the previous session after an interruption. Close DOOM and its launcher first. |
+| `.\DoomPascal.exe --no-intro` | Skip the mod menu and the game's startup videos. |
+| `.\DoomPascal.exe --check` | Verify game files and the Vulkan loader without launching the game. |
+| `.\DoomPascal.exe --restore` | Restore files after an interruption. Close DOOM and its launcher first. |
 
 If a check fails, compare your game and driver versions with the test system below. The launcher preserves unrecognized files. To uninstall, confirm that recovery has finished, then delete the extracted folder. You can also remove `%LOCALAPPDATA%\DoomPascalAlpha1`, which holds local shader data and recovery backups.
 
@@ -45,7 +60,7 @@ If a check fails, compare your game and driver versions with the test system bel
 
 The first two [Vulkan traces](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/evidence/pipeline-metrics.json), summarized with [metrics.py](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/tools/metrics.py), show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
 
-Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). The tested alpha accumulated queue files across launches. Version 0.2.0 uses a separate queue and removes its temporary files after the game closes.
+Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). Version 0.3.0 uses a separate queue and removes its temporary files after the game closes.
 
 ## How it works
 

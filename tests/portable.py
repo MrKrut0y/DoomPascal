@@ -38,16 +38,23 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     test=root/'build/portable-channel-test.exe'
     source=next((research/'logs/batch').glob('*-aabfab81.spv'))
     output=research/'build/batch'/source.name
-    for attempt in range(2):
+    for attempt in range(3):
         proc=[]
         def start():
             proc.append(subprocess.Popen([test,source,output]))
-        p.busy=lambda:proc[0].poll() is None
+        p.busy=lambda: len(events)<3 or proc[0].poll() is None
         events=[]
-        p.serve(start,lambda *args:events.append(args))
-        assert ("running",1,attempt,0) in events, events
+        p.serve(start,lambda *args:events.append(args),fast=attempt!=2)
+        assert ("running",1,int(attempt!=0),0) in events, events
+        assert ("summary",int(attempt==1),int(attempt==2),int(attempt==0),0) in events, events
         assert not list(p.tr.queue.iterdir())
         assert proc[0].wait()==0
     assert len(Path("evidence/local.jsonl").read_text().splitlines())==1
-    print("PASS progress, cache hit, queue cleanup")
+    p.prepare()
+    cached=next(p.tr.target.glob("*.spv"))
+    cached.write_bytes(bytes(cached.stat().st_size))
+    p.prepare()
+    with p.preload.session(p.tr) as (n,hits):
+        assert n==hits()==0
+    print("PASS cold, memory, disk, cleanup, corrupted cache rejected")
     os.chdir(root)

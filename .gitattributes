@@ -1,0 +1,2 @@
+tools/batch.py text eol=lf
+tools/promote.py text eol=lf
