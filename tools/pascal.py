@@ -4,7 +4,7 @@ import ctypes, hashlib, json, os, re, subprocess, sys, time, winreg
 from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
-import gpucheck
+import gpucheck, launcher_config
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -58,8 +58,8 @@ def busy():
 
 LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd','rt_off_native':'off-native'}
 
-def inspect(game,verified=None,profile='pascal'):
-    for name, expected in {**EXES,CFG:ORIGINAL}.items():
+def inspect(game,verified=None,profile='pascal',nvidia=False):
+    for name, expected in EXES.items():
         demand(digest(game/name)==expected, 'Unsupported file or Steam update: '+name)
     loader = digest(SYSTEM/DLL)
     trusted=verified or (ROOT/'loader.sha256').read_text().strip()
@@ -71,23 +71,21 @@ def inspect(game,verified=None,profile='pascal'):
     for name in [CFG,DLL,REAL]:
         p=game/name
         demand(not p.is_symlink() and p.resolve().is_relative_to(game.resolve()),'Unexpected link')
+    patch = profile=='pascal' or (profile=='rt_off' and nvidia)
+    return launcher_config.read(game/CFG,patch)
 
 def install(game,verified=None,profile='pascal',nvidia=False):
-    inspect(game,verified,profile)
-    orig=(game/CFG).read_bytes()
-    use_pascal=profile=='pascal' or (profile=='rt_off' and nvidia)
-    new=orig if not use_pascal else orig.replace(b'rgl_minNvidiaDriverVersion 59636', b'rgl_minNvidiaDriverVersion 58278')
-    if use_pascal:
-        demand(orig!=new, 'Unexpected driver configuration')
-        new+=b'\r\nrgl_showHAGSStartupWarning 0\r\n'
+    orig,new=inspect(game,verified,profile,nvidia)
     files={REAL:(SYSTEM/DLL).read_bytes(), CFG:new, DLL:(ROOT/(LIBS[profile]+'.dll')).read_bytes()}
     demand(hashlib.sha256(files[REAL]).hexdigest()==(verified or (ROOT/'loader.sha256').read_text().strip()),'Vulkan loader changed.')
     plans={}
     for name,data in files.items():
         target=game/name
         before=digest(target)
+        if name==CFG:
+            demand(before==hashlib.sha256(orig).hexdigest(),'File changed during setup: '+name)
         if before:
-            atomic(HOME/target.name,target.read_bytes())
+            atomic(HOME/target.name,orig if name==CFG else target.read_bytes())
             demand(digest(HOME/target.name)==before,'Backup failed')
         plans[name]=[before,hashlib.sha256(data).hexdigest()]
     atomic(STATE,json.dumps([str(game),plans]).encode())
@@ -306,7 +304,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False)
             demand(not STATE.exists(),'Restore the previous session first.')
             verified,profile,nvidia=probe()
             demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
-            inspect(game,verified,profile)
+            inspect(game,verified,profile,nvidia)
             print('Steam:',*launch_flags(no_intro,profile=='native_rt'),flush=True)
             return 'compatible'
         had_session=STATE.exists()
@@ -318,7 +316,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False)
         demand('steam.exe' in processes(),'Start Steam first.')
         verified,profile,nvidia=probe()
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
-        inspect(game,verified,profile)
+        inspect(game,verified,profile,nvidia)
         if profile=='native_rt':notify('native',baseline)
         else:
             if profile in ('rt_off','rt_off_native'):notify('off')

@@ -50,6 +50,43 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     p.restore(game)
     assert old==[p.digest(game/n) for n in (p.DLL,p.REAL,p.CFG)]
     print("PASS native DLL, original launcher config and rollback")
+    cfg=game/p.CFG
+    clean=cfg.read_bytes()
+    local=b'\xef\xbb\xbf// local settings\n'+clean.replace(b'\r\n',b'\n').replace(
+        b'rgl_minNvidiaDriverVersion 59636', b'  rgl_minNvidiaDriverVersion\t"59636"  // local')
+    local+=b'\nrgl_showHAGSStartupWarning 1\n'
+    patched=local.replace(b'"59636"',b'"58278"').replace(b'HAGSStartupWarning 1',b'HAGSStartupWarning 0')
+    assert patched!=local and b'"58278"' in patched
+    cfg.write_bytes(local)
+    for profile,nvidia,expected in [('pascal',True,patched),('rt_off',True,patched),
+                                    ('rt_off',False,local),('native_rt',True,local),
+                                    ('rt_off_native',False,local)]:
+        p.install(game,profile=profile,nvidia=nvidia)
+        assert cfg.read_bytes()==expected
+        p.restore(game)
+        assert cfg.read_bytes()==local and not p.STATE.exists()
+    p.install(game)
+    cfg.write_bytes(local+b'// external change')
+    try:
+        p.restore(game)
+    except RuntimeError as exc:
+        assert 'External changes' in str(exc) and cfg.read_bytes()==local+b'// external change'
+    else:
+        raise AssertionError('overwrote an external edit')
+    cfg.write_bytes(patched)
+    p.restore(game)
+    assert cfg.read_bytes()==local
+    for bad in (local+b'rgl_showHAGSStartupWarning 0',local+b'rgl_unknown 1'):
+        cfg.write_bytes(bad)
+        try:
+            p.install(game)
+        except p.launcher_config.ConfigError:
+            assert cfg.read_bytes()==bad and not p.STATE.exists()
+            assert old[:2]==[p.digest(game/n) for n in (p.DLL,p.REAL)]
+        else:
+            raise AssertionError('accepted invalid settings')
+    cfg.write_bytes(clean)
+    print('PASS local settings, byte-exact restore, external changes and invalid configs')
     (game/p.DLL).write_bytes(b'unknown')
     try:
         p.install(game)

@@ -130,6 +130,8 @@ def main():
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason
+        if RU and isinstance(exc, pascal.launcher_config.ConfigError):
+            message = 'launcher.cfg: ' + exc.ru
         command = 'DoomPascal.exe'
         print('\n' + message.replace('DoomPascal.exe', command), flush=True)
         if pascal.STATE.exists():

@@ -119,7 +119,7 @@ The local [Vulkan proxy](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/
 
 ## Before experimenting
 
-The [portable alpha](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/ALPHA.md) uses a separate proxy with no embedded game modules. It discovers Steam libraries and translates shaders locally on first use. It checks both executables, launcher configuration and Vulkan loader against the tested versions. Unknown files will stop setup. Back up saves before testing. The entire alpha is experimental.
+The [portable alpha](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/ALPHA.md) uses a separate proxy with no embedded game modules. It discovers Steam libraries and translates shaders locally on first use. DoomPascal checks both game executables and the Vulkan loader. It validates the settings in `launcher.cfg` and preserves your formatting. Back up saves before testing. The entire alpha is experimental.
 
 For a developer build use a separate checkout with the Vulkan headers and SPIRV-Tools builds in [BUILD-RU.md](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/BUILD-RU.md), Python 3.13, PyInstaller 6.16.0, pefile and MinGW x64 including strip. Place a local copy of your verified system Vulkan loader at `originals/vulkan-1_real.dll` for build-time export checks. From the repository root run `python tools/package_alpha.py`. Only the loader digest goes into the package. Run `python tests/portable.py PATH_TO_PRIVATE_RESEARCH_WORKSPACE` to check the installer on temporary copies and compare a cold and cached conversion against a reference sample.
 
