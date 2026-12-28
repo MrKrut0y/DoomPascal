@@ -77,6 +77,12 @@ struct Device {
     VkPhysicalDeviceShaderClockFeaturesKHR clock{};
     VkPhysicalDeviceMaintenance4Features maintenance4{};
     VkPhysicalDeviceDedicatedAllocationImageAliasingFeaturesNV aliasing{};
+    VkDeviceMemoryOverallocationCreateInfoAMD overallocation{};
+    VkPhysicalDeviceCoherentMemoryFeaturesAMD coherent{};
+    VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD earlyLate{};
+#ifdef VK_AMD_anti_lag
+    VkPhysicalDeviceAntiLagFeaturesAMD antiLag{};
+#endif
     const char *names[256]{};
     bool prepare(VkDeviceCreateInfo &ci){
         if(ci.enabledExtensionCount>256)return false;
@@ -96,7 +102,15 @@ struct Device {
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR:
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT:
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR:continue;
-#define KEEP(tag,x) case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_##tag: if(x.sType)return false;x=*(const decltype(x)*)n;*tail=(VkBaseOutStructure*)&x;break
+#define KEEP_NODE(tag,x) case VK_STRUCTURE_TYPE_##tag: if(x.sType)return false;x=*(const decltype(x)*)n;*tail=(VkBaseOutStructure*)&x;break
+#define KEEP(tag,x) KEEP_NODE(PHYSICAL_DEVICE_##tag,x)
+            // Preserve the application's AMD memory policy, including DEFAULT.
+            KEEP_NODE(DEVICE_MEMORY_OVERALLOCATION_CREATE_INFO_AMD,overallocation);
+            KEEP(COHERENT_MEMORY_FEATURES_AMD,coherent);
+            KEEP(SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_FEATURES_AMD,earlyLate);
+#ifdef VK_AMD_anti_lag
+            KEEP(ANTI_LAG_FEATURES_AMD,antiLag);
+#endif
             KEEP(DEDICATED_ALLOCATION_IMAGE_ALIASING_FEATURES_NV,aliasing);
             KEEP(FEATURES_2,f);
             KEEP(VULKAN_1_1_FEATURES,a);
@@ -115,6 +129,7 @@ struct Device {
             KEEP(SHADER_CLOCK_FEATURES_KHR,clock);
             KEEP(MAINTENANCE_4_FEATURES,maintenance4);
 #undef KEEP
+#undef KEEP_NODE
             default:record("RT Off STOP unknown device feature %d",n->sType);return false;
             }
             tail=&(*tail)->pNext;

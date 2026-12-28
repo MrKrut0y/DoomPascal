@@ -5,7 +5,11 @@ root=Path(__file__).resolve().parent
 prefix=Path(os.getenv('VULKAN_PREFIX','/usr')).resolve()
 out=Path(sys.argv[1]).resolve()
 out.mkdir(exist_ok=True,parents=True)
-known=(prefix/'include/vulkan/vulkan_core.h').read_text()
+# Match the layer's actual declarations. Some sType values in the raw header
+# are guarded by VK_ENABLE_BETA_EXTENSIONS even when their structs are visible.
+known=subprocess.check_output(['g++','-std=c++17','-E','-P','-x','c++','-DVK_NO_PROTOTYPES',
+    '-I',prefix/'include',prefix/'include/vulkan/vulkan_core.h'],text=True)
+tags=set(re.findall(r'\bVK_STRUCTURE_TYPE_\w+(?=\s*=)',known))
 cases={}
 for elem in ET.parse(prefix/'share/vulkan/registry/vk.xml').findall('./types/type'):
     name=elem.get('name','')
@@ -14,7 +18,7 @@ for elem in ET.parse(prefix/'share/vulkan/registry/vk.xml').findall('./types/typ
     member=elem.find('member')
     if member is None:continue
     tag=member.get('values','')
-    if tag and tag in known:cases[tag]=name
+    if tag in tags:cases[tag]=name
 assert 'VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES' in cases
 (out/'features.inc').write_text(''.join(f'case {t}:return sizeof({n});\n' for t,n in sorted(cases.items())))
 subprocess.run(['g++','-std=c++17','-O2','-fPIC','-Wl,-Bsymbolic','-Wl,-z,defs','-fvisibility=hidden',
