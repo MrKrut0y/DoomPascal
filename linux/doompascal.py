@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DoomPascal 0.4.0. Steam/Proton launcher and isolated Vulkan capability test."""
+"""DoomPascal 0.5.0. Steam/Proton launcher and isolated Vulkan capability test."""
 import ctypes as c
 import json, os, sys, subprocess
 from pathlib import Path

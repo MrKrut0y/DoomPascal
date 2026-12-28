@@ -1,10 +1,10 @@
-"""Temporary installation and local conversion for the Steam 27066359 alpha."""
+"""Temporary installation and local conversion for Steam and direct launches."""
 import concurrent.futures as futures
-import ctypes, hashlib, json, os, re, subprocess, sys, time, winreg
+import ctypes, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
-import gpucheck, launcher_config
+import gpucheck, launcher_config, installations
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -40,27 +40,21 @@ def atomic(path, data):
         tmp.unlink(missing_ok=True)
 
 def locate():
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Valve\Steam') as key:
-        steam = Path(winreg.QueryValueEx(key,'SteamPath')[0])
-    libraries = (steam/'steamapps/libraryfolders.vdf').read_text(encoding='utf-8-sig')
-    for lib in [steam]+[Path(s.replace('\\\\','\\')) for s in re.findall(r'"path"\s+"([^"]+)"',libraries)]:
-        acf = lib/'steamapps/appmanifest_3017860.acf'
-        if not acf.exists():
-            continue
-        data = acf.read_text(encoding='utf-8-sig')
-        name = re.search(r'"installdir"\s+"([^"]+)"', data, re.I)[1]
-        demand(Path(name).name==name and name not in ('.','..'), 'Invalid Steam path')
-        return steam/'steam.exe', lib/'steamapps/common'/name
-    raise RuntimeError('Steam installation of DOOM The Dark Ages not found.')
+    return installations.find()
 
 def busy():
     return bool(processes() & {n.lower() for n in EXES})
 
 LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd','rt_off_native':'off-native'}
 
-def inspect(game,verified=None,profile='pascal',nvidia=False):
-    for name, expected in EXES.items():
-        demand(digest(game/name)==expected, 'Unsupported file or Steam update: '+name)
+def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None):
+    if direct_hash is None:
+        for name, expected in EXES.items():
+            demand(digest(game/name)==expected, 'Unsupported file or Steam update: '+name)
+    else:
+        installations.validate_direct(game)
+        demand(digest(game/installations.EXE)==direct_hash,'Game executable changed during setup.')
+
     loader = digest(SYSTEM/DLL)
     trusted=verified or (ROOT/'loader.sha256').read_text().strip()
     demand(loader and loader==trusted, 'Unverified Vulkan loader version.')
@@ -68,7 +62,7 @@ def inspect(game,verified=None,profile='pascal',nvidia=False):
     demand(digest(game/DLL) in (None,THANOS), 'Unknown local Vulkan proxy. No changes made.')
     lib=LIBS[profile]
     demand(digest(ROOT/(lib+'.dll'))==(ROOT/(lib+'.sha256')).read_text().strip(),'Package mismatch')
-    patch = profile=='pascal' or (profile=='rt_off' and nvidia)
+    patch = direct_hash is None and (profile=='pascal' or (profile=='rt_off' and nvidia))
     targets = (DLL,REAL,CFG) if patch else (DLL,REAL)
     for name in targets:
         p=game/name
@@ -77,8 +71,8 @@ def inspect(game,verified=None,profile='pascal',nvidia=False):
         return launcher_config.read(game/CFG,patch=True)
     return None
 
-def install(game,verified=None,profile='pascal',nvidia=False):
-    config=inspect(game,verified,profile,nvidia)
+def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None):
+    config=inspect(game,verified,profile,nvidia,direct_hash=direct_hash)
     files={REAL:(SYSTEM/DLL).read_bytes()}
     if config is not None:
         orig,new=config
@@ -118,6 +112,7 @@ def restore(game):
         if name==CFG and before==after:
             continue
         target=game/name
+        demand(not target.is_symlink() and target.resolve().is_relative_to(game.resolve()),'Unexpected link')
         now=digest(target)
         if now==before:
             continue
@@ -188,6 +183,18 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
             if not busy():
                 cleanup()
 
+def game_running(child,elapsed):
+    if busy():
+        return True
+    if child is None:
+        return False
+    if child.poll() is None:
+        return True
+    if elapsed<3:
+        # Allow a client hand-off, but never restore files during this grace period.
+        return None
+    return False
+
 def pump(launch,notify,hits,loaded,setup,stats):
     seen=set(tr.queue.glob('*.request'))
     pending={}
@@ -198,7 +205,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
     start=time.monotonic()
     total=cached=errors=0
     notify('waiting')
-    launch()
+    child=launch()
     with futures.ThreadPoolExecutor(5) as pool:
         while True:
             for path in tr.queue.glob('*.request'):
@@ -237,7 +244,10 @@ def pump(launch,notify,hits,loaded,setup,stats):
                 notify('running',total+warm,cached+warm,errors)
             if now-last>1:
                 last=now
-                if busy():
+                running=game_running(child,now-start)
+                if running is None:
+                    active=False
+                elif running:
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
                     active=True
@@ -250,12 +260,14 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     report['profile']=stats.finish()
                     if tr.raster:report['skipped']=stats.off_counts()
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-040.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-050.json'),payload)
                     notify('summary',warm,cached,total-cached-errors,errors)
                     demand(not errors,'Shader conversion failed. See '+str(tr.logfile))
                     return
+                elif not active and child is not None and isinstance(child.poll(),int) and now-start>3:
+                    raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                 elif now-start>180 and not active:
-                    raise RuntimeError('Steam did not start the game within 3 minutes.')
+                    raise RuntimeError('Game not detected within 3 minutes.')
             time.sleep(.008 if pending or now-start<90 else .04)
 
 def launch_flags(no_intro=False,native=False):
@@ -270,13 +282,16 @@ def native_session(launch,notify,baseline):
     with rtstats.session(tr.queue,native=True,baseline=baseline) as stats:
         notify('waiting')
         start=time.monotonic()
-        launch()
+        child=launch()
         active=False
         samples=[]
         while True:
             elapsed=time.monotonic()-start
             samples.append([round(elapsed,3),stats.presents()])
-            if busy():
+            running=game_running(child,elapsed)
+            if running is None:
+                active=False
+            elif running:
                 if not active:notify('running',0,0,0)
                 active=True
             elif active:
@@ -285,15 +300,21 @@ def native_session(launch,notify,baseline):
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
                 atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-040.json',data)
+                atomic(HOME/'evidence/last-session-050.json',data)
                 notify('rt_done',summary,baseline)
                 return
+            elif child is not None and isinstance(child.poll(),int) and elapsed>3:
+                raise RuntimeError('Direct launch ended early. Check the game client and installation.')
             elif elapsed>180:
-                raise RuntimeError('Steam did not start the game within 3 minutes.')
+                raise RuntimeError('Game not detected within 3 minutes.')
             time.sleep(1)
 
-def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False):
+def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
+        *,selection=None,mode='auto',confirm=None):
     demand(not (baseline and off),'Choose one RT mode.')
+    # Resolve relative paths before switching to the private shader cache.
+    if selection is None and action in ('check','play'):
+        selection=locate() if mode=='auto' else installations.find(mode)
     def probe():
         return gpucheck.check(ROOT,HOME,off=off)
     k=ctypes.WinDLL('kernel32',use_last_error=True)
@@ -311,35 +332,57 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False)
             probe()
             return 'candidate'
         notify('checking')
-        steam,game=locate()
         demand(not busy(),'Close DOOM and the game launcher first.')
-        if action=='check':
-            demand(not STATE.exists(),'Restore the previous session first.')
-            verified,profile,nvidia=probe()
-            demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
-            inspect(game,verified,profile,nvidia)
-            print('Steam:',*launch_flags(no_intro,profile=='native_rt'),flush=True)
-            return 'compatible'
         had_session=STATE.exists()
-        restore(game)
+        if action=='check':
+            demand(not had_session,'Restore the previous session first.')
+        elif had_session:
+            # Recover the recorded installation even if the selected folder has changed.
+            previous=Path(json.loads(STATE.read_text())[0])
+            demand(previous.is_absolute() and previous.is_dir(),'Previous game folder unavailable.')
+            restore(previous)
         if action=='restore':
             cleanup()
             return 'restored' if had_session else 'clean'
-        demand(action=='play','Invalid action')
-        demand('steam.exe' in processes(),'Start Steam first.')
+        demand(action in ('play','check'),'Invalid action')
+        steam,game=selection
+        demand(game is not None,'Game not found. Choose the game folder or use --game-dir.')
+        direct=steam is None
+        if not direct and action=='play':
+            demand('steam.exe' in processes(),'Start Steam first.')
+        print(('Direct' if direct else 'Steam')+' | '+str(game),flush=True)
         verified,profile,nvidia=probe()
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
-        inspect(game,verified,profile,nvidia)
+        flags=launch_flags(no_intro,profile=='native_rt')
+        extra={}
+        if direct:
+            flags=flags[2:]  # remove Steam's -applaunch and AppID
+            installations.validate_direct(game)
+            fingerprint=digest(game/installations.EXE)
+            demand(fingerprint is not None,'Game executable missing.')
+            extra['direct_hash']=fingerprint
+        inspect(game,verified,profile,nvidia,**extra)
+        unknown=direct and fingerprint!=EXES[installations.EXE]
+        if unknown:
+            print('Unverified game build | SHA-256 '+fingerprint,flush=True)
+            if action=='play':
+                demand(confirm and confirm(game,fingerprint),'Direct launch cancelled.')
+        if action=='check':
+            print('Command:',subprocess.list2cmdline([str(steam or game/installations.EXE),*flags]),flush=True)
+            return 'unverified' if unknown else 'compatible'
         if profile=='native_rt':notify('native',baseline)
         else:
             if profile in ('rt_off','rt_off_native'):notify('off')
             prepare(profile)
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
-            install(game,verified,profile,nvidia)
-            flags=launch_flags(no_intro,profile=='native_rt')
+            install(game,verified,profile,nvidia,**extra)
             def launch():
-                return subprocess.Popen([steam,*flags],cwd=steam.parent)
+                if direct:
+                    exe=game/installations.EXE
+                    demand(not exe.is_symlink() and digest(exe)==fingerprint,'Game executable changed during setup.')
+                    return subprocess.Popen([exe,*flags],cwd=game)
+                subprocess.Popen([steam,*flags],cwd=steam.parent)
             if profile=='native_rt':native_session(launch,notify,baseline)
             else:serve(launch,notify,prepared=True)
         finally:

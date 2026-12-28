@@ -1,9 +1,11 @@
-"""DoomPascal 0.4.0 console launcher for Windows."""
+"""DoomPascal 0.5.0 console launcher for Windows."""
 import argparse
 import ctypes
 import sys
 import time
 
+from pathlib import Path
+import installations
 import pascal
 
 RU = (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 1023) == 25
@@ -17,16 +19,18 @@ MESSAGES = {
     'candidate': text('GPU meets the initial requirements. Gameplay is unverified.',
                       'Карта прошла предварительную проверку. Совместимость в игре требует теста.'),
     'probing': text('Checking Vulkan and GPUs...', 'Проверка Vulkan и видеокарт...'),
-    'checking': text('Checking Steam and game files...', 'Проверка Steam и файлов игры...'),
-    'waiting': text('Waiting for Steam to start DOOM...', 'Ожидание запуска DOOM через Steam...'),
+    'checking': text('Checking game files...', 'Проверка файлов игры...'),
+    'waiting': text('Waiting for DOOM...', 'Ожидание запуска DOOM...'),
     'restoring': text('Restoring original files...', 'Восстановление исходных файлов...'),
     'restored': text('Original files restored and verified.', 'Исходные файлы восстановлены и проверены.'),
     'clean': text('No recovery needed.', 'Восстановление не требуется.'),
+    'unverified': text('Structure checked. Compatibility with this build is unknown.', 'Структура папки проверена. Совместимость с этой сборкой неизвестна.'),
     'compatible': text('File checks passed.', 'Файлы прошли проверку.'),
 }
 
 ERRORS = {
     'RT Off requires a compatible GPU with Vulkan 1.3.': 'Для RT Off нужна совместимая видеокарта с Vulkan 1.3.',
+    'Steam installation detected. Use --steam or select another folder with --game-dir.': 'Найдена версия Steam. Используйте --steam или выберите другую папку через --game-dir.',
     'Start Steam first.': 'Сначала запустите Steam.',
     'Another launcher is running.': 'Другой экземпляр лаунчера уже запущен.',
     'Close DOOM and the game launcher first.': 'Сначала закройте DOOM и лаунчер игры.',
@@ -37,8 +41,14 @@ ERRORS = {
     'Missing Vulkan loader exports.': 'В системном загрузчике Vulkan нет необходимых функций.',
     'Vulkan GPU check failed.': 'Не удалось проверить видеокарту через Vulkan.',
     'Restore the previous session first.': 'Сначала выполните DoomPascal.exe --restore.',
-    'Steam installation of DOOM The Dark Ages not found.': 'Не удалось найти игру в Steam.',
-    'Steam did not start the game within 3 minutes.': 'Steam не запустил игру за 3 минуты.',
+    'Game not found. Choose the game folder or use --game-dir.': 'Игра не найдена. Выберите папку игры или укажите --game-dir.',
+    'Select the DOOM folder containing DOOMTheDarkAges.exe and base.': 'Выберите папку с DOOMTheDarkAges.exe и каталогом base.',
+    'Expected a 64-bit Windows game executable.': 'Нужен 64-битный EXE игры для Windows.',
+    'Direct launch cancelled.': 'Прямой запуск отменён.',
+    'Game executable changed during setup.': 'EXE игры изменился во время подготовки.',
+    'Previous game folder unavailable.': 'Папка предыдущей сессии недоступна.',
+    'Direct launch ended early. Check the game client and installation.': 'Игра сразу закрылась. Проверьте установку и требования игрового клиента.',
+    'Game not detected within 3 minutes.': 'Игра не обнаружена за 3 минуты.',
 }
 
 
@@ -77,10 +87,66 @@ def report(event, *counts):
     print(('\n' if event == 'restoring' else '') + MESSAGES[event], flush=True)
 
 
+def confirm_build(game, fingerprint):
+    if not sys.stdin.isatty():
+        return False
+    print(text('Unknown build. Only continue if you trust this installation.',
+               'Неизвестная сборка. Продолжайте, только если доверяете этой установке.'))
+    print(game/installations.EXE)
+    try:
+        return input(text('Launch this build? [y/N] ', 'Запустить эту сборку? [д/Н] ')).strip().lower() in ('y','yes','д','да')
+    except EOFError:
+        return False
+
+
+def choose_folder():
+    path=installations.browse(text('Select the folder with DOOMTheDarkAges.exe',
+                                   'Выберите папку с DOOMTheDarkAges.exe'))
+    if path is None:
+        return None
+    steam,game=installations.selection(path)
+    if not game:
+        raise RuntimeError('Select the DOOM folder containing DOOMTheDarkAges.exe and base.')
+    if not steam:
+        installations.validate_direct(game)
+    return steam,game
+
+
+def menu(args):
+    steam,game=pascal.locate()
+    if not game:
+        print(text('Game not found. Select the game folder.', 'Игра не найдена. Выберите папку игры.'))
+        try:
+            steam,game=choose_folder() or (None,None)
+        except (RuntimeError,OSError) as exc:
+            print(ERRORS.get(str(exc),str(exc)) if RU else exc)
+    while True:
+        if game:
+            print(('Steam' if steam else text('Direct','Прямой запуск'))+' | '+str(game))
+        print(text("1  Standard launch (Enter)\n2  Skip intros\n3  RT Off without intros\n4  Choose game folder\n0  Exit",
+                   "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n3  RT Off без заставок\n4  Выбрать папку игры\n0  Выход"))
+        key=input('> ').strip().lower() or '1'
+        if key=='0':
+            return None
+        if key not in ('1','2','3','4'):
+            continue
+        if key=='4' or not game:
+            try:
+                selected=choose_folder()
+                if selected:
+                    steam,game=selected
+            except (RuntimeError,OSError) as exc:
+                print(ERRORS.get(str(exc),str(exc)) if RU else exc)
+            continue
+        args.no_intro=key in ('2','3')
+        args.rt_off=key=='3'
+        return steam,game
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
-        'Start DOOM through Steam. Checks and recovery are automatic.',
-        'Запуск DOOM через Steam с автоматической проверкой и восстановлением.'))
+        'Start DOOM through Steam or directly from a game folder.',
+        'Запуск DOOM через Steam или напрямую из папки игры.'))
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument('--diagnose',action='store_true',
                          help=text('Check Vulkan and GPUs without Steam', 'Проверить Vulkan и видеокарты без Steam'))
@@ -95,7 +161,14 @@ def main():
                     help=text('Skip Vulkan ray tracing commands', 'Пропускать команды трассировки Vulkan'))
     rt.add_argument('--rt-baseline',action='store_true',
                         help=text('Compare with unchanged native RT shaders','Сравнить с исходными RT-шейдерами'))
+    source=parser.add_mutually_exclusive_group()
+    source.add_argument('--game-dir',type=Path,metavar='PATH',
+                        help=text('Select a game folder for this run','Выбрать папку игры на один запуск'))
+    source.add_argument('--direct',action='store_true',help=text('Direct launch for non-Steam installations only','Прямой запуск только для установок вне Steam'))
+    source.add_argument('--steam',action='store_true',help=text('Use Steam for this run','Разовый запуск через Steam'))
     args = parser.parse_args()
+    if (args.game_dir or args.steam or args.direct) and (args.diagnose or args.restore):
+        parser.error('Game folder options require --check or play')
     if args.rt_off and args.restore:parser.error('--rt-off cannot be used with --restore')
     if args.rt_baseline and (args.restore or args.diagnose):
         parser.error('--rt-baseline requires --check or play')
@@ -106,27 +179,26 @@ def main():
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
     print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=not sys.argv[1:] and sys.stdin.isatty()
+    options={}
     if interactive:
-        print(text("1  Standard launch (Enter)\n2  Skip intros\n3  RT Off without intros\n0  Exit",
-                   "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n3  RT Off без заставок\n0  Выход"))
         try:
-            while True:
-                key = input('> ').strip() or '1'
-                if key == '0':
-                    return 0
-                if key in ('1', '2', '3'):
-                    args.no_intro = key in ('2', '3')
-                    args.rt_off = key == '3'
-                    break
-                print(text('Enter 1, 2, 3 or 0.', 'Введите 1, 2, 3 или 0.'))
+            selection=menu(args)
         except (KeyboardInterrupt, EOFError):
             return 0
-    if action == 'play':
+        if not selection:
+            return 0
+        options['selection']=selection
+    elif args.direct or args.steam:
+        options['mode']='direct' if args.direct else 'steam'
+    if action=='play':
+        options['confirm']=confirm_build
         print(text('Keep this console open until the game exits and the original files are restored.',
                    'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
     try:
+        if args.game_dir:
+            options['selection']=installations.selection(args.game_dir.absolute())
         report(pascal.run(action, report, no_intro=args.no_intro, baseline=args.rt_baseline,
-                          off=args.rt_off))
+                          off=args.rt_off, **options))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason

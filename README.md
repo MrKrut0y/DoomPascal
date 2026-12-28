@@ -1,10 +1,16 @@
 **English** · [Русский](README.ru.md)
 
-# DOOM: The Dark Ages on a GTX 1080 Ti
+# DoomPascal — DOOM: The Dark Ages
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest settings with the Handheld PC preset, TAA, resolution scaling off and frame generation off.
+**DoomPascal 0.5.0** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
+
+I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/3#issuecomment-8132603100).
+
+A player has [confirmed that the game runs](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135) on a GPU with **less than 8 GB of VRAM**.
+
+**Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Radeon and [Linux/Proton](#linux) users are especially welcome.
 
 ![GTX 1080 Ti gameplay at 1920×1080 with the counter showing 64 FPS](evidence/gameplay.png)
 
@@ -12,13 +18,9 @@ The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest
 
 ## Windows · GPU checks
 
-**DoomPascal 0.4.0 is a pre-release.** I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135), [**RTX 3070**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/3#issuecomment-8132603100).
-
-Support for other GPUs and Proton is experimental. [Linux instructions](#linux).
-
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-040.txt`.
+3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-050.txt`.
 4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Nothing is uploaded automatically.
 
 ### Automatic profile selection
@@ -33,10 +35,10 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 
 ## Windows · Install and play
 
-1. Install DOOM: The Dark Ages through Steam. Close the game and its launcher. Back up your saves.
-2. Use [**DoomPascal-0.4.0.zip**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases/download/v0.4.0/DoomPascal-0.4.0.zip).
+1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
+2. Use **DoomPascal-0.5.0.zip**.
 3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
-4. Start Steam normally, without administrator privileges. Double-click **DoomPascal.exe**, enter a mode number and press Enter. It finds the game, checks the files, backs up the files it will change and starts DOOM through Steam.
+4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
 5. Leave the console open while playing. The first launch can take several minutes.
 6. Exit the game normally. Wait for the console to confirm that the original files were restored. Open **DoomPascal.exe** each time.
 
@@ -47,11 +49,20 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 | 1 or Enter | Standard launch |
 | 2 | Skip startup videos |
 | 3 | RT Off without startup videos |
+| 4 | Choose the game folder |
 | 0 | Exit |
 
 Options **1** and **2** select the GPU profile automatically. Option **3** enables experimental RT Off for one launch and skips the startup videos. If your GPU already uses RT Off automatically, **2** and **3** launch the game the same way.
 
 **Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
+
+### Game folder and direct launch on Windows
+
+On each start, DoomPascal checks Steam libraries first, then registered installations, Epic manifests and common game folders on local drives. If it finds no game, a folder picker opens.
+
+To choose a copy manually, press **4** and select the folder containing `DOOMTheDarkAges.exe` and `base`. Choose **1**, **2** or **3** to play. Your choice applies to this launch only.
+
+If the selected folder matches the Steam installation, DoomPascal uses Steam just as it does during automatic detection. For other folders, it launches the EXE directly without calling Steam or editing `launcher.cfg`. The game may still require its own client or sign-in. For unknown builds, check the path and SHA-256 before confirming. Only proceed if you trust the installation. Compatibility with other editions is unverified.
 
 ### Checks, recovery and removal
 
@@ -59,6 +70,9 @@ Open PowerShell in the folder containing `DoomPascal.exe`.
 
 | Command | Purpose |
 |---|---|
+| `.\DoomPascal.exe --game-dir "D:\Games\DOOM The Dark Ages"` | Choose the folder for one launch. Steam installations still use Steam. |
+| `.\DoomPascal.exe --direct` | Launch directly only if the detected installation is outside Steam. |
+| `.\DoomPascal.exe --steam` | Search Steam libraries only and launch through Steam. |
 | `.\DoomPascal.exe --no-intro` | Skip the mod menu and the game's startup videos. |
 | `.\DoomPascal.exe --rt-off` | Select RT Off directly. Add `--no-intro` to skip startup videos. |
 | `.\DoomPascal.exe --diagnose` | Check GPUs and the Vulkan loader. |
@@ -102,6 +116,8 @@ The script sets per-launch variables only. The Pascal and RT Off caches live und
 
 ## What was tested
 
+The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest settings with the Handheld PC preset, TAA, resolution scaling off and frame generation off.
+
 | Component | Test system |
 |---|---|
 | GPU | NVIDIA GeForce GTX 1080 Ti, GP102, PCI 10de:1b06 |
@@ -113,7 +129,7 @@ The script sets per-launch variables only. The Pascal and RT Off caches live und
 
 The first two [Vulkan traces](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/evidence/pipeline-metrics.json), summarized with [metrics.py](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/tools/metrics.py), show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
 
-Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). Version 0.4.0 uses a separate queue and removes its temporary files after the game closes.
+Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). DoomPascal uses a separate queue and removes its temporary files after the game closes.
 
 ## How the Pascal profile works
 
@@ -121,7 +137,7 @@ The local [Vulkan proxy](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/
 
 ## Before experimenting
 
-The [portable alpha](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/ALPHA.md) uses a separate proxy with no embedded game modules. It discovers Steam libraries and translates shaders locally on first use. DoomPascal checks both game executables and the Vulkan loader. On Windows, only the Pascal profile and RT Off on older NVIDIA cards check `launcher.cfg` and temporarily adjust its settings. Back up saves before testing. The entire alpha is experimental.
+The [portable version](ALPHA.md) translates shaders locally. On Windows, DoomPascal checks the Vulkan loader in both modes. Steam mode also verifies both executables and temporarily adjusts `launcher.cfg` for Pascal and RT Off on older NVIDIA cards.
 
 For a developer build use a separate checkout with the Vulkan headers and SPIRV-Tools builds in [BUILD-RU.md](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/BUILD-RU.md), Python 3.13, PyInstaller 6.16.0, pefile and MinGW x64 including strip. Place a local copy of your verified system Vulkan loader at `originals/vulkan-1_real.dll` for build-time export checks. From the repository root run `python tools/package_alpha.py`. Only the loader digest goes into the package. Run `python tests/portable.py PATH_TO_PRIVATE_RESEARCH_WORKSPACE` to check the installer on temporary copies and compare a cold and cached conversion against a reference sample.
 

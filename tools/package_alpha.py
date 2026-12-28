@@ -44,7 +44,7 @@ for name,path in {
     'MIT':b/'Vulkan-Headers-1.4.312/LICENSES/MIT.txt'
 }.items():
     copy(path,licenses/(name+'.txt'))
-for name in ('README.md','README.ru.md'):
+for name in ('README.md','README.ru.md','ALPHA.md'):
     copy(name,dist/name)
 (dist/'evidence').mkdir(exist_ok=True)
 copy('evidence/gameplay.png',dist/'evidence/gameplay.png')
@@ -58,7 +58,7 @@ run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--con
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 # Package only the reviewed files, even on a rebuild in a used directory.
 from zipfile import ZipFile,ZIP_DEFLATED
-archive=Path('DoomPascal-0.4.0.zip')
+archive=Path('DoomPascal-0.5.0.zip')
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     for name in ('doompascal.py','worker.py'):
         z.write('linux/'+name,'DoomPascal/linux/'+name)
@@ -68,7 +68,7 @@ with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     linux=b/'linux/libDoomPascal.so'
     assert linux.read_bytes()[:6]==b'\x7fELF\x02\x01'
     z.write(linux,'DoomPascal/linux/layer/libDoomPascal.so')
-    for name in ['DoomPascal.exe','README.md','README.ru.md','evidence/gameplay.png']:
+    for name in ['DoomPascal.exe','README.md','README.ru.md','ALPHA.md','evidence/gameplay.png']:
         z.write(dist/name,'DoomPascal/'+name)
     for name in ('Python','PyInstaller','SPIRV-Tools','SPIRV-Headers','Vulkan-Headers','Apache-2.0','MIT'):
         z.write(licenses/(name+'.txt'),'DoomPascal/licenses/'+name+'.txt')
