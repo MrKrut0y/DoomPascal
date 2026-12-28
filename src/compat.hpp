@@ -11,7 +11,8 @@ struct Info {
     const char* status() const {
         if(!queried)return "probe_failed";
         if(props.vendorID!=0x10de && props.vendorID!=0x1002)return "unsupported_vendor";
-        if(props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)return "not_discrete";
+        const bool amdIntegrated=props.vendorID==0x1002 && props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        if(props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && !amdIntegrated)return "not_discrete";
         if(props.apiVersion<VK_API_VERSION_1_2)return "need_vulkan_1_2";
         if(!pipeline && !query){
             if(props.apiVersion<VK_API_VERSION_1_3)return "need_vulkan_1_3";

@@ -25,9 +25,11 @@ Support for other GPUs and Proton is experimental. [Linux instructions](#linux).
 
 - **Pascal** (`pascal`) runs on the GTX 1080 Ti and other discrete NVIDIA GPUs with a ray tracing pipeline but no Ray Query. It keeps the main pipeline, treats inline queries as misses and promotes FP16 to FP32.
 - **RT Performance** (`native_rt`) — GeForce RTX and Radeon cards with Ray Query and FP16 support can run the game with ray tracing enabled. This profile simplifies some ray queries, which may affect lighting, shadows and reflections.
-- **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically (`rt_off`) on eligible discrete NVIDIA and AMD GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can also enable it on compatible GTX cards including the GTX 1080 Ti (`rt_off`), and on RTX and Radeon cards with Ray Query and FP16 (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
+- **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically (`rt_off`) on compatible AMD GPUs and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can also enable it on compatible GTX cards including the GTX 1080 Ti (`rt_off`), and on RTX and Radeon cards with Ray Query and FP16 (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
 
-If several adapters qualify, the launcher prioritizes RT Performance, then Pascal, then RT Off. Windows keeps its GPU preference. Check the `profile` line in the report. RT Off uses a separate cache and session report, `last-session-off.json`.
+**AMD integrated graphics** are supported experimentally on Windows and Linux (Proton). The launcher selects RT Performance or RT Off based on Vulkan support. Gameplay on integrated GPUs is unverified.
+
+Compatible discrete GPUs take priority over integrated graphics. Within each group, the launcher prefers RT Performance, then Pascal, then RT Off. Windows keeps its GPU preference. Check the `profile` line in the report. RT Off uses a separate cache and session report, `last-session-off.json`.
 
 ## Windows · Install and play
 
@@ -75,7 +77,7 @@ The launcher checks driver features and selects the first eligible profile.
 |---|---|
 | `native_rt` · RT Performance | Run with ray tracing enabled on GeForce RTX and Radeon cards that support Ray Query and FP16. |
 | `pascal` | Discrete NVIDIA GPUs with a ray tracing pipeline but no Ray Query, including the GTX 1080 Ti. |
-| `rt_off` | Optional on compatible GTX cards. Automatic on discrete NVIDIA and AMD GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
+| `rt_off` | Optional on compatible GTX cards. Automatic on compatible AMD GPUs and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
 | `rt_off_native` | Optional RT Off on compatible RTX and Radeon GPUs with Vulkan 1.3, Ray Query and FP16. |
 | `linux_radv` | Selected RX 580, Vega and RX 5000 cards on Mesa RADV can fall back to [Mesa software ray tracing](https://docs.mesa3d.org/drivers/radv.html) if RT Off is unavailable or fails preflight. |
 

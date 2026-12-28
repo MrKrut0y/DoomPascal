@@ -42,6 +42,7 @@ int main(){
         std::printf("GPU %u | %s | PCI %04x:%04x | Vulkan %u.%u.%u | driver %u",n,p.deviceName,p.vendorID,p.deviceID,
             VK_API_VERSION_MAJOR(p.apiVersion),VK_API_VERSION_MINOR(p.apiVersion),VK_API_VERSION_PATCH(p.apiVersion),p.driverVersion);
         if(p.vendorID==0x10de)std::printf(" (%u.%02u)",p.driverVersion>>22,(p.driverVersion>>14)&255);
+        if(p.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)std::printf(" | integrated");
         std::printf("\nRT_pipeline=%d AS=%d deferred=%d address=%d swapchain=%d ray_query=%d FP16=%d mesh_NV=%d\nstatus=%s\n",
             c.pipeline,c.accel,c.deferred,c.address,c.swap,c.query,c.fp16,c.mesh,c.status());
         if(c.nativeOff() || c.pascalOff())std::puts("rt_off_available=1");

@@ -75,7 +75,22 @@ int main(){
         native=true;assert(!check().raster());native=false;
         vendor=0x10de;assert(check().raster());vendor=0x1002;
     }
-    device=0x15e7;discrete=false;assert(!check().raster());discrete=true;
+    // Ryzen 5 5625U and Radeon 780M reports, respectively.
+    device=0x15e7;discrete=false;fp16=true;
+    assert(check().raster() && !check().native());
+    bda=false;assert(!check().raster());bda=true;
+    skip="VK_KHR_swapchain";assert(!check().raster());skip="";
+    api=VK_API_VERSION_1_2;assert(!check().raster());api=VK_API_VERSION_1_3;
+    vendor=0x10de;assert(!check().raster());vendor=0x1002;
+    device=0x15bf;pipeline=accel=native=true;
+    assert(check().native() && check().nativeOff());
+    fp16=false;assert(!check().native());fp16=true;
+    auto other=check();
+    for(auto kind:{VK_PHYSICAL_DEVICE_TYPE_CPU,VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU,VK_PHYSICAL_DEVICE_TYPE_OTHER}){
+        other.props.deviceType=kind;assert(!other.native() && !other.raster());
+    }
+    vendor=0x8086;assert(!check().native());
+    discrete=true;pipeline=accel=native=fp16=false;
     vendor=0x8086;assert(!check().raster());
     vendor=0x10de;device=0x1c82;assert(check().raster());
     api=VK_API_VERSION_1_2;assert(!check().raster());api=VK_API_VERSION_1_3;

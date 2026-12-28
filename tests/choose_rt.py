@@ -28,6 +28,17 @@ with tempfile.TemporaryDirectory() as folder,redirect_stdout(io.StringIO()):
         trial(vendor,None,off=True,supported=False,blocked=True)
         for off in (False,True):
             trial(vendor,'rt_off',status='rt_off',off=off,supported=False)
+    igpu=b'GPU 0 | Radeon 780M | PCI 1002:15bf | integrated\nstatus=rt_performance\nrt_off_available=1\n'
+    vega=b'GPU 0 | Radeon | PCI 1002:15e7 | integrated\nstatus=rt_off\n'
+    gtx=b'GPU 1 | GTX | PCI 10de:1b06\nstatus=candidate\nrt_off_available=1\n'
+    rejected=b'GPU 1 | other | PCI 8086:0000\nstatus=unsupported_vendor\n'
+    for details,off,expected,nvidia in [
+            (igpu,False,'native_rt',False),(igpu,True,'rt_off_native',False),
+            (vega,False,'rt_off',False),(igpu+gtx,False,'pascal',True),
+            (gtx+igpu,True,'rt_off',True),(vega+rejected,False,'rt_off',False)]:
+        result=subprocess.CompletedProcess([],0,stdout=details)
+        with patch.object(g,'verify',return_value='loader'),patch.object(g.subprocess,'run',return_value=result),patch.object(g,'exports_ok',return_value=True):
+            assert g.check(root,root,off=off)==('loader',expected,nvidia)
     trial('10de','pascal',status='candidate')
     trial('10de','rt_off',status='candidate',off=True)
     trial('10de',None,status='candidate',off=True,supported=False,blocked=True)

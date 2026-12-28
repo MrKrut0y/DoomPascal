@@ -72,18 +72,22 @@ def check(root,home,off=False):
         if probe.returncode not in (0,20):
             lines.append('probe_error='+str(probe.returncode))
             raise RuntimeError('Vulkan GPU check failed.')
-        # Prefer the least invasive profile when several adapters qualify.
+        # Keep working discrete configurations ahead of newly eligible iGPUs.
         profiles={'rt_performance':'native_rt','candidate':'pascal','rt_off':'rt_off'}
-        profile=next((p for status,p in profiles.items() if 'status='+status in lines),None)
-        if probe.returncode!=0 or not profile:
-            raise RuntimeError('No eligible GPU found.')
+        choices=[]
         card=''
-        available=False
         for i,line in enumerate(lines):
             if line.startswith('GPU '):card=line
-            if line.startswith('status=') and profiles.get(line[7:])==profile:
+            if not line.startswith('status='):continue
+            status=line[7:]
+            if status in profiles:
                 available=lines[i+1:i+2]==['rt_off_available=1']
-                break
+                choices.append((card.endswith(' | integrated'),list(profiles).index(status),i,
+                                card,profiles[status],available))
+        if probe.returncode!=0 or not choices:
+            raise RuntimeError('No eligible GPU found.')
+        _,_,_,card,profile,available=min(choices)
+        if card:lines.append('selected='+card.split(' | ',1)[0])
         if off and profile!='rt_off':
             if not available:raise RuntimeError('RT Off requires a compatible GPU with Vulkan 1.3.')
             profile='rt_off_native' if profile=='native_rt' else 'rt_off'

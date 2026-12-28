@@ -68,7 +68,7 @@ def scan(compile_rt=False):
             flags={k:bool(v.data[1 if k=='mesh' else 0]) for k,v in blocks.items()}
             flags['deferred']='VK_KHR_deferred_host_operations' in exts
             flags['swapchain']='VK_KHR_swapchain' in exts
-            results.append(dict(name=name,pci='%04x:%04x'%(vendor,device),radv=dr.data[0]==3,discrete=kind==2,api='%d.%d.%d'%(api>>22,(api>>12)&1023,api&4095),features=flags))
+            results.append(dict(name=name,pci='%04x:%04x'%(vendor,device),radv=dr.data[0]==3,discrete=kind==2,integrated=kind==1,api='%d.%d.%d'%(api>>22,(api>>12)&1023,api&4095),features=flags))
             profile=classify(results[-1])
             simulated=dr.data[0]==3 and 'null hardware' in name.lower()
             probe_pci=os.getenv('DOOMPASCAL_PCI')
@@ -171,11 +171,13 @@ def eligible(dev):
     return target(dev) and dev.get('compiled',False) and 'null hardware' not in dev['name'].lower() and all(dev['features'].get(k) for k in REQUIRED)
 
 def classify(dev):
-    if not dev['discrete'] or 'null hardware' in dev['name'].lower():return None
+    if 'null hardware' in dev['name'].lower():return None
     vendor=dev['pci'].split(':')[0]
     if vendor not in ('10de','1002'):return None
+    if not dev['discrete'] and not (vendor=='1002' and dev.get('integrated')):return None
     flags=dev['features']
     api=tuple(int(i) for i in dev.get('api','0.0').split('.')[:2])
+    if api<(1,2):return None
     if (api>=(1,3) and not flags.get('pipeline') and not flags.get('query')
             and flags.get('address') and flags.get('swapchain')):return 'rt_off'
     if target(dev):return 'linux_radv'
@@ -219,9 +221,11 @@ def run(args):
         raise RuntimeError('Launch only through Steam AppID 3017860.')
     initial=probe(os.environ,False)
     print('Vulkan:',json.dumps(initial,ensure_ascii=True),flush=True)
-    choice=next(((m,d) for m in ('native_rt','pascal','rt_off','linux_radv') for d in initial if classify(d)==m),None)
+    choice=next(((m,d) for discrete in (True,False)
+                 for m in ('native_rt','pascal','rt_off','linux_radv')
+                 for d in initial if d['discrete']==discrete and classify(d)==m),None)
     if not choice:
-        print('No compatible GPU. RT Off needs a discrete NVIDIA or AMD GPU with Vulkan 1.3, buffer device address and swapchain. See Vulkan features above.')
+        print('No compatible GPU. RT Off needs a discrete NVIDIA GPU or a compatible AMD GPU with Vulkan 1.3, buffer device address and swapchain. See Vulkan features above.')
         return 1
     profile,dev=choice
     if off and profile!='rt_off':

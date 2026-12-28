@@ -24,9 +24,19 @@ assert dp.classify(dict(gtx,discrete=False)) is None
 assert dp.classify(gpu('8086:0001',True,True)) is None
 assert dp.classify(gpu('1002:67df',False,False))=='linux_radv'
 assert dp.classify(rx)==dp.classify(rtx)=='native_rt'
+apu=dict(rx,pci='1002:15bf',discrete=False,integrated=True)
+vega=dict(old,pci='1002:15e7',discrete=False,integrated=True,radv=True)
+assert dp.classify(apu)=='native_rt' and dp.classify(vega)=='rt_off'
+assert dp.classify(dict(apu,integrated=False)) is None
+assert dp.classify(dict(apu,pci='10de:1234')) is None
+assert dp.classify(dict(apu,api='1.1.0')) is None
+assert dp.classify(dict(vega,api='1.2.0')) is None
+assert dp.classify(dict(vega,name='AMD null hardware')) is None
 dp.ROOT=Path(sys.argv[1]).resolve()
-for cards,flags,expect in (([rtx],['--rt-off'],'rt_off_native'),([rx],['--rt-off'],'rt_off_native'),([old],[],'rt_off'),([gtx],['--rt-off'],'rt_off'),([old],['--rt-off'],'rt_off'),([old,gtx],[],'pascal'),([gtx],[],'pascal'),([gtx,rtx],[],'native_rt'),([rx],['--rt-baseline'],'baseline')):
-    with patch.dict(os.environ,{'SteamAppId':'3017860','VK_INSTANCE_LAYERS':'third','VK_LAYER_PATH':'/original'},clear=True),patch.object(dp,'probe',side_effect=[cards,[dict(gtx,features=rtx['features'])] if expect=='rt_off' else cards]),patch.object(dp.os,'execvpe') as run,patch.object(worker,'check'),patch.object(worker,'launch') as launch,contextlib.redirect_stdout(io.StringIO()):
+for cards,flags,expect in (
+        ([apu],[],'native_rt'),([apu],['--rt-off'],'rt_off_native'),
+        ([apu,gtx],[],'pascal'),([vega],[],'rt_off'),([rtx],['--rt-off'],'rt_off_native'),([rx],['--rt-off'],'rt_off_native'),([old],[],'rt_off'),([gtx],['--rt-off'],'rt_off'),([old],['--rt-off'],'rt_off'),([old,gtx],[],'pascal'),([gtx],[],'pascal'),([gtx,rtx],[],'native_rt'),([rx],['--rt-baseline'],'baseline')):
+    with patch.dict(os.environ,{'SteamAppId':'3017860','VK_INSTANCE_LAYERS':'third','VK_LAYER_PATH':'/original'},clear=True),patch.object(dp,'probe',side_effect=[cards,[dict(cards[0],features=rtx['features'])] if expect=='rt_off' else cards]),patch.object(dp.os,'execvpe') as run,patch.object(worker,'check'),patch.object(worker,'launch') as launch,contextlib.redirect_stdout(io.StringIO()):
         dp.run(flags+['--no-intro','--','/a b/proton','app.exe'])
         if expect in ('pascal','rt_off','rt_off_native'):
             cmd,env=launch.call_args.args
