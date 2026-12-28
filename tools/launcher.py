@@ -1,4 +1,4 @@
-"""DoomPascal 0.5.2 console launcher for Windows."""
+"""DoomPascal 0.5.3 console launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt
@@ -39,6 +39,8 @@ ERRORS = {
     'Close DOOM and the game launcher first.': 'Сначала закройте DOOM и лаунчер игры.',
     'Close the game first and run DoomPascal.exe --restore.': 'Закройте игру и выполните DoomPascal.exe --restore.',
     'Unverified Vulkan loader version.': 'Версия загрузчика Vulkan не прошла проверку.',
+    'Vulkan loader verification failed. See loader_reason in the report.': 'Загрузчик Vulkan не прошёл проверку. Причина указана в строке loader_reason.',
+    'Vulkan loader changed.': 'Загрузчик Vulkan изменился во время проверки. Повторите диагностику.',
     'RT baseline requires a native Ray Query GPU.': 'Для сравнения нужна видеокарта с поддержкой Ray Query.',
     'No eligible GPU found.': 'Подходящая видеокарта не найдена. Причина указана в строке status.',
     'Missing Vulkan loader exports.': 'В системном загрузчике Vulkan нет необходимых функций.',

@@ -1,12 +1,20 @@
 """Check the real Windows loader and GPUs before changing any game files."""
 import ctypes
 import hashlib
+import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
-VERSION='0.5.2'
-REPORT='gpu-check-052.txt'
+VERSION='0.5.3'
+REPORT='gpu-check-053.txt'
+
+# Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
+# https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
+# Match only this build. Version strings and Azure signing names are not trust anchors.
+WINDOWS_LOADER_1_3_300='591d4c316a0a39f96792979ce5ebb1bb380f0015c30707ba7ac611b35ae01cfc'
+SIGNERS=('Microsoft Windows Hardware Compatibility Publisher','LunarG, Inc.','LunarG, Inc','LunarG Inc.')
 
 def system_dir():
     buf=ctypes.create_unicode_buffer(32768)
@@ -18,21 +26,49 @@ def system_dir():
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
-def signed_loader(system):
+def signed_loader(system,log):
     # Fixed path and fixed command. No user-provided arguments or downloaded DLLs.
     cmd=r"""$ErrorActionPreference='Stop'
 $p=Join-Path ([Environment]::SystemDirectory) 'vulkan-1.dll'
 $s=Get-AuthenticodeSignature -LiteralPath $p
-if ($s.Status -ne 'Valid') {exit 1}
-$name=$s.SignerCertificate.GetNameInfo('SimpleName',$false)
-if ($name -notin @('Microsoft Windows Hardware Compatibility Publisher','LunarG, Inc.','LunarG, Inc','LunarG Inc.')) {exit 2}
-exit 0"""
+$name=''
+if ($s.SignerCertificate) {$name=$s.SignerCertificate.GetNameInfo('SimpleName',$false)}
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+[Console]::Write((ConvertTo-Json -Compress -InputObject @{
+    status=[string]$s.Status; type=[string]$s.SignatureType; signer=$name
+}))"""
     # PowerShell 7 can export a module path that shadows Windows PowerShell 5.1.
     env=dict(os.environ,PSMODULEPATH=str(system/'WindowsPowerShell/v1.0/Modules'))
-    result=subprocess.run([system/'WindowsPowerShell/v1.0/powershell.exe','-NoProfile',
-                           '-NonInteractive','-Command',cmd],env=env,timeout=25,capture_output=True,
-                          creationflags=subprocess.CREATE_NO_WINDOW)
-    return result.returncode==0
+    try:
+        result=subprocess.run([system/'WindowsPowerShell/v1.0/powershell.exe','-NoProfile',
+                               '-NonInteractive','-Command',cmd],env=env,timeout=25,capture_output=True,
+                              creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+    except subprocess.TimeoutExpired:
+        log.append('loader_reason=signature_timeout')
+        return False
+    except (OSError,subprocess.SubprocessError):
+        log.append('loader_reason=signature_check_failed')
+        return False
+    try:
+        info=json.loads(result.stdout.decode('utf-8-sig'))
+        status,kind,name=info['status'],info['type'],info['signer']
+        if not (isinstance(name,str) and re.fullmatch('[A-Za-z0-9_]{1,48}',status)
+                and re.fullmatch('[A-Za-z0-9_]{1,48}',kind)):
+            raise ValueError
+    except (ValueError,TypeError,KeyError):
+        log.append('loader_reason=signature_response_invalid')
+        return False
+    # Only log a bounded display name, never PowerShell output or local paths.
+    display=re.sub(r'[^A-Za-z0-9 .,_()&+-]','?',name[:96])
+    log.extend(['loader_signature='+status,'loader_signature_type='+kind,
+                'loader_signer='+(display or 'none')])
+    if status!='Valid':
+        log.append('loader_reason='+('unsigned' if status=='NotSigned' else 'signature_not_valid'))
+        return False
+    if name not in SIGNERS:
+        log.append('loader_reason=unrecognized_signer')
+        return False
+    return True
 
 def exports_ok(root,path,profile):
     if profile in ('rt_off','rt_off_native'):
@@ -48,12 +84,17 @@ def verify(root,system,log):
     loader=system/'vulkan-1.dll'
     actual=digest(loader)
     log.append('loader_sha256='+actual)
-    if actual==(root/'loader.sha256').read_text().strip():
-        log.append('loader_trust=reference')
+    if actual==WINDOWS_LOADER_1_3_300:
+        log.extend(['loader_trust=reference','loader_reference=windows_x64_1.3.300.0'])
+    elif actual==(root/'loader.sha256').read_text().strip():
+        log.extend(['loader_trust=reference','loader_reference=build'])
+    elif not signed_loader(system,log):
+        log.append('loader_trust=unverified')
+        raise RuntimeError('Vulkan loader verification failed. See loader_reason in the report.')
+    elif digest(loader)!=actual:
+        log.extend(['loader_reason=file_changed','loader_trust=unverified'])
+        raise RuntimeError('Vulkan loader changed.')
     else:
-        if not signed_loader(system) or digest(loader)!=actual:
-            log.append('loader_trust=unverified')
-            raise RuntimeError('Unverified Vulkan loader version.')
         log.append('loader_trust=verified_signature')
     return actual
 

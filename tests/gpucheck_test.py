@@ -1,6 +1,6 @@
 """Exercise fail-closed adapter/loader selection without a game or a real driver."""
 from pathlib import Path
-import contextlib, io, os, subprocess, sys, tempfile
+import contextlib, io, json, subprocess, sys, tempfile
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
 import gpucheck as g
@@ -43,4 +43,62 @@ with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO(
     path.write_bytes(b'another test fixture')
     assert not run(signature=False,blocked=True)
     assert run()
-print('PASS unknown signature, missing functions, mixed output, missing GPU and probe failure')
+
+    # Keep this independent of the implementation constant to catch transcription errors.
+    known='591d4c316a0a39f96792979ce5ebb1bb380f0015c30707ba7ac611b35ae01cfc'
+    amd=b'GPU 0 | Radeon RX 470 | PCI 1002:67df | Vulkan 1.3.300\nstatus=rt_off'
+    with patch.object(g,'digest',return_value=known):
+        assert run(details=amd,signature=False)
+        report=(root/'evidence'/g.REPORT).read_text()
+        assert 'loader_reference=windows_x64_1.3.300.0' in report
+        assert 'profile=rt_off' in report and 'loader_exports=pass' in report
+        assert run(details=amd,exports=False,blocked=True)
+        assert run(20,b'status=need_vulkan_1_3',blocked=True)
+
+    def response(status='Valid', signer='LunarG, Inc.', kind='Authenticode'):
+        raw=json.dumps(dict(status=status,signer=signer,type=kind)).encode()
+        return subprocess.CompletedProcess([],0,stdout=raw)
+
+    def verify_case(reply,reason=None,changed=False):
+        lines=[]
+        other=known[:-1]+'0'
+        with patch.object(g,'digest',side_effect=[other,known if changed else other]),\
+             patch.object(g.subprocess,'run',side_effect=[reply]) as ps:
+            try:
+                result=g.verify(root,root,lines)
+            except RuntimeError:
+                assert reason and 'loader_reason='+reason in lines,lines
+                assert 'loader_trust=unverified' in lines
+            else:
+                assert reason is None and result==other
+                assert 'loader_trust=verified_signature' in lines
+            assert ps.call_count==1
+            assert all('\n' not in line and '\r' not in line for line in lines)
+        return lines
+
+    for signer in g.SIGNERS:
+        assert 'loader_signer='+signer in verify_case(response(signer=signer))
+    assert 'loader_signature_type=Catalog' in verify_case(response(kind='Catalog'))
+    verify_case(response('NotSigned','','None'),'unsigned')
+    verify_case(response('HashMismatch'),'signature_not_valid')
+    verify_case(response('UnknownError','Microsoft Azure Code Sign'),'signature_not_valid')
+    verify_case(response(signer='Microsoft Azure Code Sign'),'unrecognized_signer')
+    verify_case(response(signer='LunarG, Inc.\nloader_trust=reference'),'unrecognized_signer')
+    verify_case(response(), 'file_changed', changed=True)
+    verify_case(subprocess.TimeoutExpired('powershell',25),'signature_timeout')
+    verify_case(FileNotFoundError(),'signature_check_failed')
+    verify_case(subprocess.CalledProcessError(1,'powershell'),'signature_check_failed')
+    for raw in (b'',b'{}',b'not json',b'{"status":"Valid","signer":null,"type":1}'):
+        verify_case(subprocess.CompletedProcess([],0,stdout=raw),'signature_response_invalid')
+    with patch.object(g,'system_dir',return_value=root),\
+         patch.object(g.subprocess,'run',side_effect=[response('NotTrusted')]) as ps:
+        try:
+            g.check(root,root)
+        except RuntimeError:
+            assert ps.call_count==1
+            report=(root/'evidence'/g.REPORT).read_text()
+            assert 'loader_signature=NotTrusted' in report and 'loader_reason=signature_not_valid' in report
+            assert 'preflight=blocked' in report and 'profile=' not in report
+        else:
+            raise AssertionError('Untrusted signature reached GPU probe')
+print('PASS loader references, signature diagnostics, blocked loaders, GPU selection and exports')
