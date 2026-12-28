@@ -12,7 +12,7 @@
 
 ## Windows · Проверка видеокарт
 
-**DoomPascal 0.4.0 — тестовая версия.** Я проверил игру на **GTX 1080 Ti**. Также [подтверждена](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938) работа на **GTX 1080**.
+**DoomPascal 0.4.0 — тестовая версия.** Я проверил игру на **GTX 1080 Ti**. Также подтверждена работа на [**GTX 1080**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135), [**RTX 3070**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/3#issuecomment-8132603100).
 
 Поддержка других видеокарт и запуск через Proton пока экспериментальны. [Инструкция для Linux](#linux).
 
