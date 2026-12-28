@@ -1,4 +1,4 @@
-# DoomPascal 0.5.4 · Windows x64 and Linux (Wine/Proton)
+# DoomPascal 0.5.5 · Windows x64 and Linux (Wine/Proton)
 
 [English installation guide](README.md) · [Инструкция на русском](README.ru.md)
 

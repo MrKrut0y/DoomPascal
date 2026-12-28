@@ -15,12 +15,18 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
+LOG_ID=struct.Struct('<2Q')
+LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
+
 class Session:
     def __init__(self, view):
         self.view=view
 
     def presents(self):
         return struct.unpack_from("<Q",self.view,8)[0]
+
+    def graphics_log(self):
+        return LOG_ID.unpack_from(self.view,LOG_OFFSET)
 
     def off_counts(self):
         v=dict(zip(FIELDS,COUNTERS.unpack_from(self.view)))
@@ -41,7 +47,7 @@ def session(queue,native=False,baseline=False):
     locator=queue/'profile-v12'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
-    size=COUNTERS.size+32+SHADER_ROWS*SHADER.size
+    size=LOG_OFFSET+LOG_ID.size
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
         struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)

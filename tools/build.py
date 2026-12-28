@@ -12,6 +12,9 @@ def exports(path):
 def run(*args):
     subprocess.run(list(map(str,args)),check=True)
 assert sha(headers/'vulkan/vulkan_core.h')=='9b03dbd8accfebb05947fa7d80dc186add1987d25b083c68e056b6a937724522'
+if 'portable' in sys.argv:
+    from device_registry import generate
+    generate(headers,headers.parent/'registry/vk.xml',out/'features.inc')
 assert sha(loader)==sha(Path('originals/vulkan-1_real.dll')), 'System Vulkan changed. Recheck exports and backup.'
 allvk=exports(loader)
 wrapped=set(('vkGetInstanceProcAddr vkGetDeviceProcAddr vkEnumerateDeviceExtensionProperties '

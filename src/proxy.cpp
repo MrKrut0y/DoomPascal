@@ -36,6 +36,7 @@ static bool capture(){
         (!COLLECT || wcsstr(GetCommandLineW(),L"+r_allowRayTracingOnOlderGPUs 1"));
     return active;
 }
+static ULONGLONG logTick=0;
 static void record(const char *fmt,...) {
     static SRWLOCK lock=SRWLOCK_INIT;
     AcquireSRWLockExclusive(&lock);
@@ -43,8 +44,11 @@ static void record(const char *fmt,...) {
         wchar_t path[MAX_PATH]{};
         DWORD n=GetTempPathW(MAX_PATH,path);
         if(!n || n>MAX_PATH-60) return INVALID_HANDLE_VALUE;
-        swprintf(path+n,60,L"doom-vk-%lu-%llu.log",GetCurrentProcessId(),GetTickCount64());
-        return CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        auto tick=GetTickCount64();
+        swprintf(path+n,60,L"doom-vk-%lu-%llu.log",GetCurrentProcessId(),tick);
+        auto handle=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(handle!=INVALID_HANDLE_VALUE)logTick=tick;
+        return handle;
     }();
     if(file!=INVALID_HANDLE_VALUE){
         char buf[1024]; va_list a; va_start(a,fmt);
@@ -57,6 +61,7 @@ static void record(const char *fmt,...) {
 #ifdef AMD_RASTER
 #include "rtstats.hpp"
 #include "amd.hpp"
+#include "graphics_trace.hpp"
 #endif
 static void chain(const void *ptr) {
     auto n=(const VkBaseInStructure*)ptr;
@@ -159,7 +164,7 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
     return VK_ERROR_INITIALIZATION_FAILED;
 }
 static std::atomic<bool> rejectedModule{false};
-static bool shader(const uint32_t *words,size_t bytes){
+static bool shader(const uint32_t *words,size_t bytes,uint32_t *code=nullptr){
     if(bytes<20 || bytes%4 || words[0]!=0x07230203) {record("non-SPIRV bytes=%zu",bytes);return false;}
     uint32_t rq=0,rt=0,fp=0,mesh=0,stage=~0u,hash=2166136261u;
     for(size_t i=5;i<bytes/4;){
@@ -172,6 +177,7 @@ static bool shader(const uint32_t *words,size_t bytes){
         for(unsigned j=0;j<k;j++) hash=(hash^words[i+j])*16777619u;
         i+=k;
     }
+    if(code)*code=hash;
     record("SPV hash=%08x bytes=%zu stage=%u RayQuery=%u RT=%u Float16=%u Mesh=%u",hash,bytes,stage,rq,rt,fp,mesh);
 #ifdef AMD_RASTER
 #ifdef NATIVE_OFF
@@ -203,12 +209,12 @@ static bool shader(const uint32_t *words,size_t bytes){
     return !(fp || rq || mesh);
 #endif
 }
-static bool stageInfo(const VkPipelineShaderStageCreateInfo &s) {
+static bool stageInfo(const VkPipelineShaderStageCreateInfo &s,uint32_t *code=nullptr) {
     record("stage=%x entry=%.120s module=%p",unsigned(s.stage),s.pName?s.pName:"?",(void*)s.module);
     for(auto n=(const VkBaseInStructure*)s.pNext;n;n=n->pNext){
         if(n->sType==VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO){
             auto x=(const VkShaderModuleCreateInfo*)n;
-            return shader(x->pCode,x->codeSize);
+            return shader(x->pCode,x->codeSize,code);
         }
     }
     if(capture() && !s.module){
@@ -400,8 +406,13 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
     VkDeviceCreateInfo local=*ci;
 #ifdef AMD_RASTER
     lab::Device device;
-    if((capture() || launcher()) && testGPU(g) && !device.prepare(local)){
-        *out=VK_NULL_HANDLE;return VK_ERROR_FEATURE_NOT_PRESENT;
+    try{
+        if((capture() || launcher()) && testGPU(g) && !device.prepare(local)){
+            *out=VK_NULL_HANDLE;return VK_ERROR_FEATURE_NOT_PRESENT;
+        }
+    }catch(const std::bad_alloc&){
+        *out=VK_NULL_HANDLE;return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
 #else
     VkPhysicalDeviceFeatures2 f2{};
     VkPhysicalDeviceVulkan11Features v11{};
@@ -465,8 +476,8 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
                 }
             }
         }
-#endif
     }
+#endif
 #ifdef AMD_RASTER
     if(capture()){
         for(uint32_t j=0;j<local.enabledExtensionCount;j++){
@@ -507,13 +518,15 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
         return vkCreateShaderModule(d,&local,a,out);
     }
 #endif
-    bool accepted=shader(ci->pCode,ci->codeSize);
+    uint32_t sourceHash=0;
+    bool accepted=shader(ci->pCode,ci->codeSize,&sourceHash);
+    uint32_t finalHash=sourceHash;
 #ifdef LIVE
     std::vector<uint32_t> converted;
     if(!accepted && capture() && !rejectedModule.load()){
         try{
             SetLastError(0);
-            if(translate(ci->pCode,ci->codeSize,converted) && shader(converted.data(),converted.size()*4)){
+            if(translate(ci->pCode,ci->codeSize,converted) && shader(converted.data(),converted.size()*4,&finalHash)){
                 local.pCode=converted.data();local.codeSize=converted.size()*4;ci=&local;
                 accepted=true;record("runtime replacement bytes=%zu",local.codeSize);
             }else record("channel failed error=%lu bytes=%zu",GetLastError(),converted.size()*4);
@@ -539,7 +552,13 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
         }catch(...){rtstats::add(rtstats::rayFallback);}
     }
 #endif
-    auto r=vkCreateShaderModule(d,ci,a,out);record("shader result=%d module=%p",r,r==VK_SUCCESS?(void*)*out:nullptr);
+    auto r=vkCreateShaderModule(d,ci,a,out);
+#ifdef AMD_RASTER
+    record("shader result=%d module=%p device=%p source=%08x final=%08x converted=%u",
+           r,r==VK_SUCCESS?(void*)*out:nullptr,(void*)d,sourceHash,finalHash,unsigned(original!=ci->pCode));
+#else
+    record("shader result=%d module=%p",r,r==VK_SUCCESS?(void*)*out:nullptr);
+#endif
     if(r==VK_SUCCESS)gpustats::module(d,*out,tag,original!=ci->pCode);
     if(r!=VK_SUCCESS && capture())rejectedModule=true;
     return r;
@@ -591,9 +610,30 @@ VkResult trace_vkGetDeferredOperationResultKHR(VkDevice d,VkDeferredOperationKHR
     auto r=fn(d,op);if(r!=VK_NOT_READY)record("deferred result=%d",r);return r;
 }
 VkResult trace_vkCreateGraphicsPipelines(VkDevice d,VkPipelineCache c,uint32_t n,const VkGraphicsPipelineCreateInfo *i,const VkAllocationCallbacks *a,VkPipeline *o){
+#ifdef AMD_RASTER
+    graphics_trace::Call call(d,c,n);
+    if(stopPipelines(n,o))return call.finish(VK_ERROR_FEATURE_NOT_PRESENT,"rejected_shader");
+    for(uint32_t j=0;j<n;j++){
+        call.item(j,i[j]);
+        for(uint32_t k=0;k<i[j].stageCount;k++){
+            const auto& stage=i[j].pStages[k];
+            uint32_t code=0;
+            bool valid=stageInfo(stage,&code);
+            call.stage(j,k,stage,code);
+            if(!valid && capture()){
+                std::fill_n(o,n,VK_NULL_HANDLE);
+                return call.finish(VK_ERROR_FEATURE_NOT_PRESENT,"invalid_stage");
+            }
+        }
+    }
+    call.enter();
+    auto r=call.finish(vkCreateGraphicsPipelines(d,c,n,i,a,o));
+#else
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;
     for(unsigned j=0;j<n;j++)for(unsigned k=0;k<i[j].stageCount;k++)if(!stageInfo(i[j].pStages[k])&&capture()){std::fill_n(o,n,VK_NULL_HANDLE);return VK_ERROR_FEATURE_NOT_PRESENT;}
-    auto r=vkCreateGraphicsPipelines(d,c,n,i,a,o);record("graphics n=%u result=%d",n,r);return r;
+    auto r=vkCreateGraphicsPipelines(d,c,n,i,a,o);
+#endif
+    record("graphics n=%u result=%d",n,r);return r;
 }
 VkResult trace_vkCreateComputePipelines(VkDevice d,VkPipelineCache c,uint32_t n,const VkComputePipelineCreateInfo *i,const VkAllocationCallbacks *a,VkPipeline *o){
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;

@@ -31,6 +31,11 @@ struct Request {
         b.shaderFloat16=b.shaderInt8=b.runtimeDescriptorArray=b.bufferDeviceAddress=VK_TRUE;
     }
 };
+template<class T> static const T* node(const void* p,VkStructureType tag){
+    auto value=static_cast<const T*>(p);
+    assert(value && value->sType==tag);
+    return value;
+}
 static void regression(){
     static_assert(VK_STRUCTURE_TYPE_DEVICE_MEMORY_OVERALLOCATION_CREATE_INFO_AMD==1000189000);
     for(auto policy:{VK_MEMORY_OVERALLOCATION_BEHAVIOR_DEFAULT_AMD,
@@ -42,10 +47,14 @@ static void regression(){
         lab::Device d;
         assert(d.prepare(ci) && ci.enabledExtensionCount==12);
         for(unsigned i=0;i<12;i++)assert(!strcmp(ci.ppEnabledExtensionNames[i],rx470[i]));
-        assert(ci.pNext==&d.f && d.f.pNext==&d.a && d.a.pNext==&d.b && d.b.pNext==&d.c);
-        assert(d.c.pNext==&d.overallocation && !d.overallocation.pNext);
-        assert(d.overallocation.overallocationBehavior==policy);
-        assert(d.b.shaderFloat16==lab::nativeLibrary && d.b.shaderInt8 && d.b.bufferDeviceAddress && d.b.runtimeDescriptorArray);
+        auto f=node<VkPhysicalDeviceFeatures2>(ci.pNext,r.f.sType);
+        auto a=node<VkPhysicalDeviceVulkan11Features>(f->pNext,r.a.sType);
+        auto b=node<VkPhysicalDeviceVulkan12Features>(a->pNext,r.b.sType);
+        auto c=node<VkPhysicalDeviceVulkan13Features>(b->pNext,r.c.sType);
+        auto mem=node<VkDeviceMemoryOverallocationCreateInfoAMD>(c->pNext,r.policy.sType);
+        assert(f!=&r.f && b!=&r.b && mem!=&r.policy && !mem->pNext);
+        assert(mem->overallocationBehavior==policy);
+        assert(b->shaderFloat16==lab::nativeLibrary && b->shaderInt8 && b->bufferDeviceAddress && b->runtimeDescriptorArray);
         assert(r.ci.pNext==&r.f && r.b.shaderFloat16 && r.c.pNext==&r.policy);
     }
     Request r;
@@ -57,10 +66,13 @@ static void regression(){
     r.policy.pNext=&ray;
     auto ci=r.ci;
     lab::Device d;
-    assert(d.prepare(ci) && r.policy.pNext==&ray && d.overallocation.pNext==&d.coherent);
-    assert(d.coherent.deviceCoherentMemory && d.coherent.pNext==&d.earlyLate);
-    assert(d.earlyLate.shaderEarlyAndLateFragmentTests && d.earlyLate.pNext==&d.antiLag);
-    assert(d.antiLag.antiLag && !d.antiLag.pNext);
+    ci.pNext=&r.policy;
+    assert(d.prepare(ci) && r.policy.pNext==&ray);
+    auto mem=node<VkDeviceMemoryOverallocationCreateInfoAMD>(ci.pNext,r.policy.sType);
+    auto cm=node<VkPhysicalDeviceCoherentMemoryFeaturesAMD>(mem->pNext,coherent.sType);
+    auto el=node<VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD>(cm->pNext,tests.sType);
+    auto al=node<VkPhysicalDeviceAntiLagFeaturesAMD>(el->pNext,lag.sType);
+    assert(cm->deviceCoherentMemory && el->shaderEarlyAndLateFragmentTests && al->antiLag && !al->pNext);
     auto duplicate=r.policy;
     duplicate.pNext=nullptr;
     r.policy.pNext=&duplicate;
@@ -70,6 +82,36 @@ static void regression(){
     r.policy.pNext=&unknown;
     ci=r.ci;
     assert(!lab::Device{}.prepare(ci));
+    assert(ci.pNext==r.ci.pNext);
+    VkDevicePrivateDataCreateInfo priv{VK_STRUCTURE_TYPE_DEVICE_PRIVATE_DATA_CREATE_INFO,nullptr,2};
+    auto more=priv;more.pNext=&priv;
+    ci.pNext=&more;
+    lab::Device repeated;
+    assert(repeated.prepare(ci));
+    auto first=node<VkDevicePrivateDataCreateInfo>(ci.pNext,priv.sType);
+    assert(node<VkDevicePrivateDataCreateInfo>(first->pNext,priv.sType)->privateDataSlotRequestCount==2);
+    priv.pNext=&more;
+    ci.pNext=&priv;
+    assert(!lab::Device{}.prepare(ci));
+    // Preserve non-RT requests on both sides of dropped RT structures, including
+    // Vulkan 1.4 and the newer NVIDIA features that were previously unrecognized.
+    VkPhysicalDeviceMemoryPriorityFeaturesEXT pri{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT,nullptr,VK_TRUE};
+    VkPhysicalDeviceRayTracingMotionBlurFeaturesNV motion{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MOTION_BLUR_FEATURES_NV,&pri,VK_TRUE};
+    VkPhysicalDeviceClusterAccelerationStructureFeaturesNV cluster{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CLUSTER_ACCELERATION_STRUCTURE_FEATURES_NV,&motion,VK_TRUE};
+    VkPhysicalDeviceVulkan14Features v14{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,&cluster};
+    v14.pushDescriptor=VK_TRUE;
+    const char* mixed[]={"VK_NV_ray_tracing_motion_blur","VK_EXT_memory_priority","VK_NV_cluster_acceleration_structure"};
+    ci.pNext=&v14;ci.ppEnabledExtensionNames=mixed;ci.enabledExtensionCount=3;
+    lab::Device filtered;
+    assert(filtered.prepare(ci) && ci.enabledExtensionCount==1 && ci.ppEnabledExtensionNames[0]==mixed[1]);
+    auto copied=node<VkPhysicalDeviceVulkan14Features>(ci.pNext,v14.sType);
+    assert(copied->pushDescriptor && node<VkPhysicalDeviceMemoryPriorityFeaturesEXT>(copied->pNext,pri.sType)->memoryPriority);
+    assert(v14.pNext==&cluster && cluster.pNext==&motion && motion.pNext==&pri);
+    // The beta struct is in vk.xml, but unavailable in the pinned non-beta headers.
+    VkBaseInStructure beta{VkStructureType(1000307003),nullptr};
+    ci.pNext=&beta;
+    assert(!lab::Device{}.prepare(ci));
+    assert(!strcmp(lab::deviceInfo(beta.sType).name,"VkPhysicalDeviceCudaKernelLaunchFeaturesNV"));
     puts("PASS: RX 470 request, all AMD policies, feature chain and rejection checks");
 }
 
@@ -125,6 +167,46 @@ static int live(){
         printf("12/12 extensions supported. Proxy vkCreateDevice result=%d\n",int(status));
         if(status==VK_SUCCESS)destroy(device,nullptr);
         result=status==VK_SUCCESS?0:1;
+        if(result==0){
+            // Request one driver-reported flag at a time. Older boards may
+            // expose the extension name but not every optional feature.
+            auto probe=[&](auto feature,auto field,const char* name,bool needsPriority=false){
+                if(!has(list.data(),n,name))return;
+                if(needsPriority && !has(list.data(),n,"VK_EXT_memory_priority"))return;
+                auto supported=feature;
+                VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&supported};
+                vkGetPhysicalDeviceFeatures2(gpu,&query);
+                feature.*field=supported.*field;
+                std::vector<const char*> names(rx470,rx470+12);
+                names.push_back(name);
+                if(needsPriority)names.push_back("VK_EXT_memory_priority");
+                Request extra;
+                auto& ci=extra.ci;
+                ci.queueCreateInfoCount=1;ci.pQueueCreateInfos=&queue;
+                extra.policy.pNext=&feature;
+                ci.enabledExtensionCount=uint32_t(names.size());ci.ppEnabledExtensionNames=names.data();
+                VkDevice d{};
+                auto rc=create(gpu,&ci,nullptr,&d);
+                printf("%s flag=%u result=%d\n",name,unsigned(feature.*field),int(rc));
+                if(rc==VK_SUCCESS)destroy(d,nullptr);else result=1;
+            };
+            probe(VkPhysicalDeviceMemoryPriorityFeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT},
+                  &VkPhysicalDeviceMemoryPriorityFeaturesEXT::memoryPriority,"VK_EXT_memory_priority");
+            probe(VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PAGEABLE_DEVICE_LOCAL_MEMORY_FEATURES_EXT},
+                  &VkPhysicalDevicePageableDeviceLocalMemoryFeaturesEXT::pageableDeviceLocalMemory,"VK_EXT_pageable_device_local_memory",true);
+            probe(VkPhysicalDeviceShaderAtomicFloatFeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT},
+                  &VkPhysicalDeviceShaderAtomicFloatFeaturesEXT::shaderBufferFloat32Atomics,"VK_EXT_shader_atomic_float");
+            probe(VkPhysicalDeviceCustomBorderColorFeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT},
+                  &VkPhysicalDeviceCustomBorderColorFeaturesEXT::customBorderColors,"VK_EXT_custom_border_color");
+            probe(VkPhysicalDeviceRobustness2FeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT},
+                  &VkPhysicalDeviceRobustness2FeaturesEXT::robustImageAccess2,"VK_EXT_robustness2");
+            probe(VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT},
+                  &VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT::vertexInputDynamicState,"VK_EXT_vertex_input_dynamic_state");
+            probe(VkPhysicalDeviceExtendedDynamicState3FeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT},
+                  &VkPhysicalDeviceExtendedDynamicState3FeaturesEXT::extendedDynamicState3PolygonMode,"VK_EXT_extended_dynamic_state3");
+            probe(VkPhysicalDeviceIndexTypeUint8FeaturesEXT{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_EXT},
+                  &VkPhysicalDeviceIndexTypeUint8FeaturesEXT::indexTypeUint8,"VK_EXT_index_type_uint8");
+        }
         break;
     }
     vkDestroyInstance(instance,nullptr);

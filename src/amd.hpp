@@ -1,4 +1,6 @@
 #pragma once
+#include <memory>
+#include <cstddef>
 // RT Off compatibility path for automatic and user-selected raster mode. The CPU-side tokens below never enter a Vulkan driver.
 // There is no traversal. RT-only shader modules are replaced by valid, inert compute modules.
 #ifdef _WIN32
@@ -59,30 +61,38 @@ inline void features(void *p){
         }
     }
 }
-struct Device {
-    VkPhysicalDeviceFeatures2 f{};
-    VkPhysicalDeviceVulkan11Features a{};
-    VkPhysicalDeviceVulkan12Features b{};
-    VkPhysicalDeviceVulkan13Features c{};
-    VkPhysicalDeviceSynchronization2Features sync{};
-    VkPhysicalDeviceSubgroupSizeControlFeatures subgroup{};
-    VkPhysicalDeviceDynamicRenderingFeatures rendering{};
-    VkPhysicalDeviceMeshShaderFeaturesNV nvMesh{};
-    VkPhysicalDeviceMeshShaderFeaturesEXT extMesh{};
-    VkPhysicalDeviceShaderFloat16Int8Features floats{};
-    VkPhysicalDeviceBufferDeviceAddressFeatures addresses{};
-    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT graphicsLib{};
-    VkPhysicalDeviceDescriptorIndexingFeatures indexing{};
-    VkPhysicalDeviceFragmentShadingRateFeaturesKHR shadingRate{};
-    VkPhysicalDeviceShaderClockFeaturesKHR clock{};
-    VkPhysicalDeviceMaintenance4Features maintenance4{};
-    VkPhysicalDeviceDedicatedAllocationImageAliasingFeaturesNV aliasing{};
-    VkDeviceMemoryOverallocationCreateInfoAMD overallocation{};
-    VkPhysicalDeviceCoherentMemoryFeaturesAMD coherent{};
-    VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD earlyLate{};
-#ifdef VK_AMD_anti_lag
-    VkPhysicalDeviceAntiLagFeaturesAMD antiLag{};
+// Only registry entries visible to the compiler have a size. A diagnostic
+// name alone never authorizes reading past the common sType/pNext header.
+struct DeviceInfo {
+    size_t size;
+    const char *name;
+    bool repeat, rayOnly;
+};
+inline DeviceInfo deviceInfo(VkStructureType tag){
+    switch(int(tag)){
+#define DP_DEVICE(id,type,repeat,rayOnly) case id:return {sizeof(type),#type,repeat,rayOnly};
+#define DP_UNAVAILABLE(id,type) case id:return {0,#type,false,false};
+#ifdef _WIN32
+#include "../build/features.inc"
+#else
+#include "features.inc"
 #endif
+#undef DP_DEVICE
+#undef DP_UNAVAILABLE
+    default:return {0,"unregistered VkDeviceCreateInfo structure",false,false};
+    }
+}
+inline void maskFloat16(VkBaseInStructure *p){
+    if(p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
+        ((VkPhysicalDeviceVulkan12Features*)p)->shaderFloat16=VK_FALSE;
+    if(p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES)
+        ((VkPhysicalDeviceShaderFloat16Int8Features*)p)->shaderFloat16=VK_FALSE;
+}
+#ifdef _WIN32
+struct Device {
+    // Own the copied nodes until vkCreateDevice returns. Nested pointers
+    // remain borrowed from the application for the duration of that call.
+    std::vector<std::unique_ptr<std::max_align_t[]>> blocks;
     const char *names[256]{};
     bool prepare(VkDeviceCreateInfo &ci){
         if(ci.enabledExtensionCount>256)return false;
@@ -91,56 +101,38 @@ struct Device {
             auto s=ci.ppEnabledExtensionNames[i];
             if(!drop(s))names[count++]=s;
         }
-        ci.enabledExtensionCount=count;ci.ppEnabledExtensionNames=names;
-        VkBaseOutStructure *head=nullptr,**tail=&head;
+        const VkBaseInStructure *head=nullptr,**tail=&head;
+        const VkBaseInStructure *seen[256];
+        unsigned nodes=0;
         for(auto n=(const VkBaseInStructure*)ci.pNext;n;n=n->pNext){
-            switch(n->sType){
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR:
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR:
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV:
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR:
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR:
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT:
-            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR:continue;
-#define KEEP_NODE(tag,x) case VK_STRUCTURE_TYPE_##tag: if(x.sType)return false;x=*(const decltype(x)*)n;*tail=(VkBaseOutStructure*)&x;break
-#define KEEP(tag,x) KEEP_NODE(PHYSICAL_DEVICE_##tag,x)
-            // Preserve the application's AMD memory policy, including DEFAULT.
-            KEEP_NODE(DEVICE_MEMORY_OVERALLOCATION_CREATE_INFO_AMD,overallocation);
-            KEEP(COHERENT_MEMORY_FEATURES_AMD,coherent);
-            KEEP(SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_FEATURES_AMD,earlyLate);
-#ifdef VK_AMD_anti_lag
-            KEEP(ANTI_LAG_FEATURES_AMD,antiLag);
-#endif
-            KEEP(DEDICATED_ALLOCATION_IMAGE_ALIASING_FEATURES_NV,aliasing);
-            KEEP(FEATURES_2,f);
-            KEEP(VULKAN_1_1_FEATURES,a);
-            KEEP(VULKAN_1_2_FEATURES,b);
-            KEEP(VULKAN_1_3_FEATURES,c);
-            KEEP(SYNCHRONIZATION_2_FEATURES,sync);
-            KEEP(SUBGROUP_SIZE_CONTROL_FEATURES,subgroup);
-            KEEP(DYNAMIC_RENDERING_FEATURES,rendering);
-            KEEP(MESH_SHADER_FEATURES_NV,nvMesh);
-            KEEP(MESH_SHADER_FEATURES_EXT,extMesh);
-            KEEP(SHADER_FLOAT16_INT8_FEATURES,floats);
-            KEEP(BUFFER_DEVICE_ADDRESS_FEATURES,addresses);
-            KEEP(GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT,graphicsLib);
-            KEEP(DESCRIPTOR_INDEXING_FEATURES,indexing);
-            KEEP(FRAGMENT_SHADING_RATE_FEATURES_KHR,shadingRate);
-            KEEP(SHADER_CLOCK_FEATURES_KHR,clock);
-            KEEP(MAINTENANCE_4_FEATURES,maintenance4);
-#undef KEEP
-#undef KEEP_NODE
-            default:record("RT Off STOP unknown device feature %d",n->sType);return false;
+            auto info=deviceInfo(n->sType);
+            if(!info.size || nodes==256){
+                record("RT Off STOP %s: %s (sType=%d)",info.size?"chain too long":"unsupported device feature",
+                       info.name,int(n->sType));
+                return false;
             }
-            tail=&(*tail)->pNext;
+            for(unsigned i=0;i<nodes;i++){
+                if(seen[i]==n || (!info.repeat && seen[i]->sType==n->sType)){
+                    record("RT Off STOP duplicate or cyclic %s (sType=%d)",info.name,int(n->sType));
+                    return false;
+                }
+            }
+            seen[nodes++]=n;
+            record("RT Off %s %s (sType=%d)",info.rayOnly?"omit":"keep",info.name,int(n->sType));
+            if(info.rayOnly)continue;
+            using Unit=std::max_align_t;
+            blocks.push_back(std::make_unique<Unit[]>((info.size+sizeof(Unit)-1)/sizeof(Unit)));
+            auto p=(VkBaseInStructure*)memcpy(blocks.back().get(),n,info.size);
+            if(!nativeLibrary)maskFloat16(p);
+            *tail=p;tail=&p->pNext;
         }
-        *tail=nullptr;ci.pNext=head;
-#ifndef NATIVE_OFF
-        b.shaderFloat16=floats.shaderFloat16=VK_FALSE;
-#endif
+        *tail=nullptr;
+        ci.pNext=head;
+        ci.enabledExtensionCount=count;ci.ppEnabledExtensionNames=names;
         return true;
     }
 };
+#endif
 // SPIR-V 1.0. Empty GLCompute main, local size 1. No resource access.
 constexpr uint32_t inert[]={
 0x07230203,0x00010000,0,5,0,0x20011,1,0x3000e,0,1,0x5000f,5,3,0x6e69616d,0,

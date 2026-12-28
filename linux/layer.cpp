@@ -180,25 +180,13 @@ void features(VkPhysicalDevice gpu,VkPhysicalDeviceFeatures2* out){
     }
 }
 // Preserve the caller's chain. Unknown suffixes are forwarded untouched.
-size_t bytes(VkStructureType t){
-    switch(t){
-    case VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO:return sizeof(VkLayerDeviceCreateInfo);
-#include "features.inc"
-    default:return 0;
-    }
-}
 struct Plan{
     std::vector<const char*> names;
     std::vector<std::unique_ptr<std::max_align_t[]>> blocks;
     bool apply(VkDeviceCreateInfo& c,bool raster){
         auto omit=[raster](VkStructureType tag){
-            if(tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR)return true;
-            return raster && (tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR ||
-                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR ||
-                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_MAINTENANCE_1_FEATURES_KHR ||
-                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_POSITION_FETCH_FEATURES_KHR ||
-                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT ||
-                tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV);
+            return tag==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR ||
+                   (raster && lab::deviceInfo(tag).rayOnly);
         };
         for(unsigned j=0;j<c.enabledExtensionCount;j++){
             auto s=c.ppEnabledExtensionNames[j];
@@ -219,14 +207,12 @@ struct Plan{
         auto tail=&head;
         for(auto n=first;n!=last->pNext;n=n->pNext){
             if(omit(n->sType))continue;
-            size_t len=bytes(n->sType);
-            if(!len){fprintf(stderr,"DoomPascal: unknown Vulkan feature prefix %u\n",unsigned(n->sType));return false;}
+            auto info=lab::deviceInfo(n->sType);
+            size_t len=n->sType==VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO?sizeof(VkLayerDeviceCreateInfo):info.size;
+            if(!len){fprintf(stderr,"DoomPascal: unsupported Vulkan feature %s (sType=%u)\n",info.name,unsigned(n->sType));return false;}
             blocks.emplace_back(new std::max_align_t[(len+sizeof(std::max_align_t)-1)/sizeof(std::max_align_t)]);
             auto p=(VkBaseInStructure*)memcpy(blocks.back().get(),n,len);
-            if(!nativeOff() && p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES)
-                ((VkPhysicalDeviceVulkan12Features*)p)->shaderFloat16=VK_FALSE;
-            if(!nativeOff() && p->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES)
-                ((VkPhysicalDeviceShaderFloat16Int8Features*)p)->shaderFloat16=VK_FALSE;
+            if(!nativeOff())lab::maskFloat16(p);
             *tail=p;tail=&p->pNext;
         }
         *tail=last->pNext;c.pNext=head;

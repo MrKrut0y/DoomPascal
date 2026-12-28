@@ -5,6 +5,7 @@ from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
 import gpucheck, launcher_config, installations
+import pipeline_trace
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -251,16 +252,20 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
                     active=True
-                elif active and not pending:
+                elif (active or (tr.raster and stats.graphics_log()[0])) and not pending:
                     report=dict(version=gpucheck.VERSION,preloaded=loaded,preload_seconds=round(setup,3),
                                 memory_hits=warm,file_hits=cached,requests=total,errors=errors,
                                 processed=warm+total,last_shader_seconds=round(last_change,3),
                                 session_seconds=round(now-start,3))
                     report['shader_pass']=('rt_off_native' if tr.keep_fp16 else 'rt_off') if tr.raster else 'base'
                     report['profile']=stats.finish()
-                    if tr.raster:report['skipped']=stats.off_counts()
+                    if tr.raster:
+                        report['skipped']=stats.off_counts()
+                        report['graphics_pipelines']=pipeline_trace.report(*stats.graphics_log())
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-054.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-055.json'),payload)
+                    if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
+                        raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
                     demand(not errors,'Shader conversion failed. See '+str(tr.logfile))
                     return
@@ -300,7 +305,7 @@ def native_session(launch,notify,baseline):
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
                 atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-054.json',data)
+                atomic(HOME/'evidence/last-session-055.json',data)
                 notify('rt_done',summary,baseline)
                 return
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:
