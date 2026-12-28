@@ -1,8 +1,8 @@
-# DoomPascal 0.5.0 · Windows x64 and Linux (Steam/Proton)
+# DoomPascal 0.5.1 · Windows x64 and Linux (Steam/Proton)
 
 [English installation guide](README.md) · [Инструкция на русском](README.ru.md)
 
-For Linux x86-64, see [Steam and Proton](README.md#linux). Both launchers detect the GPU. Compatible GTX, RTX and Radeon cards can opt into RT Off with Vulkan 1.3. Selected Radeon cards on Linux also have a Mesa RADV fallback.
+For Linux x86-64, see [Steam and Proton](README.md#linux). Each Steam launch checks for updates in the background. See [Linux notifications and settings](README.md#update-checks-on-linux) for desktop and terminal options. Both launchers detect the GPU. Compatible GTX, RTX and Radeon cards can opt into RT Off with Vulkan 1.3. Selected Radeon cards on Linux also have a Mesa RADV fallback.
 
 Run `DoomPascal.exe --diagnose` to check GPUs before launching. See the [Windows GPU reports](README.md) for results on the GTX 1650 (4 GB), GTX 1080, GTX 1080 Ti and RTX 3070. Other GPUs and Proton remain experimental.
 
@@ -17,4 +17,4 @@ Open **DoomPascal.exe**. Start Steam for Steam mode. Press **4** to select a gam
 
 During play, the launcher places a proxy and a local copy of the system Vulkan loader beside the game and, in Steam mode only, adjusts `launcher.cfg` for Pascal and RT Off on older NVIDIA cards. It does not edit the system loader or game executables. Backups and shader data remain in `%LOCALAPPDATA%\DoomPascalAlpha1`. Keep them private and retain them until recovery is complete.
 
-The mod is experimental. Back up saves before testing. Unsupported shaders may trigger exit code 73. No telemetry or automatic downloads.
+The mod is experimental. Back up saves before testing. Unsupported shaders may trigger exit code 73. Each time you open the Windows launcher menu, DoomPascal checks GitHub for releases and pre-releases in the background. Press **U** and Enter when notified to open the release page. No telemetry or automatic installation. Run `DoomPascal.exe --disable-updates` to disable checks or `DoomPascal.exe --enable-updates` to re-enable them.

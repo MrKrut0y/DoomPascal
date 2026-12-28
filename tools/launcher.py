@@ -1,6 +1,9 @@
-"""DoomPascal 0.5.0 console launcher for Windows."""
+"""DoomPascal 0.5.1 console launcher for Windows."""
 import argparse
 import ctypes
+import msvcrt
+import os
+import updates
 import sys
 import time
 
@@ -112,7 +115,23 @@ def choose_folder():
     return steam,game
 
 
-def menu(args):
+def menu_key(check):
+    if check and check.is_alive():
+        # Keep console output on the main thread. A keystroke takes priority
+        # over the network, even while the update request is still in flight.
+        print('> ',end='',flush=True)
+        while check.is_alive() and not msvcrt.kbhit():
+            check.join(0.04)
+        if not check.tag or msvcrt.kbhit():
+            return input('').strip().lower() or '1'
+        print('\r',end='')  # Replace the still-empty prompt with the notice.
+    if check and check.tag:
+        print(text('Update {} available. Press U to open the release page.',
+                   'Доступна версия {}. Нажмите U, чтобы открыть страницу релиза.').format(check.tag[1:]),flush=True)
+    return input('> ').strip().lower() or '1'
+
+
+def menu(args,check=None):
     steam,game=pascal.locate()
     if not game:
         print(text('Game not found. Select the game folder.', 'Игра не найдена. Выберите папку игры.'))
@@ -125,7 +144,14 @@ def menu(args):
             print(('Steam' if steam else text('Direct','Прямой запуск'))+' | '+str(game))
         print(text("1  Standard launch (Enter)\n2  Skip intros\n3  RT Off without intros\n4  Choose game folder\n0  Exit",
                    "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n3  RT Off без заставок\n4  Выбрать папку игры\n0  Выход"))
-        key=input('> ').strip().lower() or '1'
+        key=menu_key(check)
+        if key in ('u','г') and check and check.tag:
+            page=updates.release_page(check.tag)
+            try:
+                os.startfile(page)
+            except OSError:
+                print(text('Open in a browser: ', 'Откройте в браузере: ')+page)
+            continue
         if key=='0':
             return None
         if key not in ('1','2','3','4'):
@@ -166,7 +192,22 @@ def main():
                         help=text('Select a game folder for this run','Выбрать папку игры на один запуск'))
     source.add_argument('--direct',action='store_true',help=text('Direct launch for non-Steam installations only','Прямой запуск только для установок вне Steam'))
     source.add_argument('--steam',action='store_true',help=text('Use Steam for this run','Разовый запуск через Steam'))
+    actions.add_argument('--disable-updates',action='store_true',
+                         help=text('Disable update checks until re-enabled','Отключить проверку обновлений'))
+    actions.add_argument('--enable-updates',action='store_true',
+                         help=text('Enable update checks in the menu','Включить проверку обновлений в меню'))
     args = parser.parse_args()
+    if args.disable_updates or args.enable_updates:
+        if len(sys.argv)!=2:
+            parser.error('Update settings must be used alone')
+        try:
+            updates.set_enabled(pascal.HOME,args.enable_updates)
+        except OSError as exc:
+            print(exc)
+            return 1
+        print(text('Update checks enabled.', 'Проверка обновлений включена.') if args.enable_updates
+              else text('Update checks disabled.', 'Проверка обновлений отключена.'))
+        return 0
     if (args.game_dir or args.steam or args.direct) and (args.diagnose or args.restore):
         parser.error('Game folder options require --check or play')
     if args.rt_off and args.restore:parser.error('--rt-off cannot be used with --restore')
@@ -182,7 +223,9 @@ def main():
     options={}
     if interactive:
         try:
-            selection=menu(args)
+            check=updates.Check(pascal.HOME,pascal.gpucheck.VERSION)
+            check.start()
+            selection=menu(args,check)
         except (KeyboardInterrupt, EOFError):
             return 0
         if not selection:

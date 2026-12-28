@@ -5,8 +5,8 @@ import os
 import subprocess
 from pathlib import Path
 
-VERSION='0.5.0'
-REPORT='gpu-check-050.txt'
+VERSION='0.5.1'
+REPORT='gpu-check-051.txt'
 
 def system_dir():
     buf=ctypes.create_unicode_buffer(32768)

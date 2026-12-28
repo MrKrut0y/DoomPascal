@@ -4,24 +4,24 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**DoomPascal 0.5.0** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
+**DoomPascal 0.5.1** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
 
-I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/3#issuecomment-8132603100).
+I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100).
 
-A player has [confirmed that the game runs](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135) on a GPU with **less than 8 GB of VRAM**.
+A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135) on a GPU with **less than 8 GB of VRAM**.
 
-**Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Radeon and [Linux/Proton](#linux) users are especially welcome.
+**Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/DoomPascal/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Radeon and [Linux/Proton](#linux) users are especially welcome.
 
 ![GTX 1080 Ti gameplay at 1920×1080 with the counter showing 64 FPS](evidence/gameplay.png)
 
-[Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Public releases](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/releases)
+[Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Public releases](https://github.com/MrKrut0y/DoomPascal/releases)
 
 ## Windows · GPU checks
 
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-050.txt`.
-4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Nothing is uploaded automatically.
+3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-051.txt`.
+4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Reports are never sent automatically.
 
 ### Automatic profile selection
 
@@ -36,7 +36,7 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 ## Windows · Install and play
 
 1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
-2. Use **DoomPascal-0.5.0.zip**.
+2. Use **DoomPascal-0.5.1.zip**.
 3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
 4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
 5. Leave the console open while playing. The first launch can take several minutes.
@@ -55,6 +55,14 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 Options **1** and **2** select the GPU profile automatically. Option **3** enables experimental RT Off for one launch and skips the startup videos. If your GPU already uses RT Off automatically, **2** and **3** launch the game the same way.
 
 **Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
+
+### Update checks on Windows
+
+Each time you open the Windows launcher, DoomPascal checks [GitHub releases](https://github.com/MrKrut0y/DoomPascal/releases) in the background, including pre-releases. If an update is available, press **U**, then **Enter**, to open the release page in your browser. DoomPascal never downloads or installs updates automatically.
+
+You can start the game immediately, even if you’re offline or GitHub is unavailable. DoomPascal sends no GPU details, file paths or logs.
+
+To turn off update checks, run `.\DoomPascal.exe --disable-updates` in PowerShell from the mod folder. To turn them back on, run `.\DoomPascal.exe --enable-updates`. The setting persists across launches.
 
 ### Game folder and direct launch on Windows
 
@@ -114,6 +122,18 @@ The script sets per-launch variables only. The Pascal and RT Off caches live und
 
 **Synthetic pipeline compilation was checked on virtual Mesa adapters and software Vulkan. Gameplay under Proton remains unverified.** The game launcher still checks drivers. For reports include the GPU, driver and Proton versions, `profile` line and last error.
 
+### Update checks on Linux
+
+Each time you launch through Steam and Proton, DoomPascal checks [GitHub releases](https://github.com/MrKrut0y/DoomPascal/releases) in the background, including pre-releases. If an update is available, `notify-send` displays a desktop notification. On desktops that support notification buttons, click **Open release** to open the page in your browser via `xdg-open`. DoomPascal never downloads or installs updates automatically.
+
+If notifications are unavailable, check from a terminal. This command prints a link when a newer release is available.
+
+```sh
+python3 "$HOME/DoomPascal/linux/doompascal.py" --check-updates
+```
+
+To turn checks off, replace `--check-updates` with `--disable-updates`. Use `--enable-updates` to turn them back on. You can play offline. The `--diagnose` command never contacts GitHub.
+
 ## What was tested
 
 The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest settings with the Handheld PC preset, TAA, resolution scaling off and frame generation off.
@@ -124,22 +144,22 @@ The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest
 | CPU | AMD Ryzen 5 5600 |
 | System | Windows 10 x64 build 19045, NVIDIA 582.78 |
 | Game | Steam AppID 3017860, build 27066359 |
-| Display setting | [1920 × 1080 fullscreen](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/evidence/settings.jpg), Handheld PC preset, TAA, resolution scaling and frame generation off during the gameplay test |
+| Display setting | [1920 × 1080 fullscreen](https://github.com/MrKrut0y/DoomPascal/blob/main/evidence/settings.jpg), Handheld PC preset, TAA, resolution scaling and frame generation off during the gameplay test |
 | Research live DLL SHA-256 | 67D04599387529CBC47887CA52F1B261C2F66816301A83375DA7B75744BD81ED |
 
-The first two [Vulkan traces](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/evidence/pipeline-metrics.json), summarized with [metrics.py](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/tools/metrics.py), show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
+The first two [Vulkan traces](https://github.com/MrKrut0y/DoomPascal/blob/main/evidence/pipeline-metrics.json), summarized with [metrics.py](https://github.com/MrKrut0y/DoomPascal/blob/main/tools/metrics.py), show the same counts in both runs. Each had 349 cached replacements, 37 live replacements, 1,085 successful shader module calls, 1,146 graphics and 424 compute pipeline calls. The deferred RT operation finished successfully. The hooks recorded no swapchain or presentation events. The screenshots establish visible output. Pipeline counts cannot measure FPS.
 
 Allow several minutes for the first start and reserve space for local shader data (about 440 MB in this test). DoomPascal uses a separate queue and removes its temporary files after the game closes.
 
 ## How the Pascal profile works
 
-The local [Vulkan proxy](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/src/proxy.cpp) adjusts selected feature reports for the launcher and engine. The [translator](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/tools/translate.py) processes unsupported SPIR-V modules on the same PC. [FP16 promotion](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/tools/promote.py) widens supported arithmetic to FP32 with layout checks. [Inline ray queries](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/tools/batch.py) are approximated as misses. The separate RT pipeline remains active. This approximation can break shadows, reflections and visibility. Passing spirv-val does not guarantee correct rendering.
+The local [Vulkan proxy](https://github.com/MrKrut0y/DoomPascal/blob/main/src/proxy.cpp) adjusts selected feature reports for the launcher and engine. The [translator](https://github.com/MrKrut0y/DoomPascal/blob/main/tools/translate.py) processes unsupported SPIR-V modules on the same PC. [FP16 promotion](https://github.com/MrKrut0y/DoomPascal/blob/main/tools/promote.py) widens supported arithmetic to FP32 with layout checks. [Inline ray queries](https://github.com/MrKrut0y/DoomPascal/blob/main/tools/batch.py) are approximated as misses. The separate RT pipeline remains active. This approximation can break shadows, reflections and visibility. Passing spirv-val does not guarantee correct rendering.
 
 ## Before experimenting
 
 The [portable version](ALPHA.md) translates shaders locally. On Windows, DoomPascal checks the Vulkan loader in both modes. Steam mode also verifies both executables and temporarily adjusts `launcher.cfg` for Pascal and RT Off on older NVIDIA cards.
 
-For a developer build use a separate checkout with the Vulkan headers and SPIRV-Tools builds in [BUILD-RU.md](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/blob/main/BUILD-RU.md), Python 3.13, PyInstaller 6.16.0, pefile and MinGW x64 including strip. Place a local copy of your verified system Vulkan loader at `originals/vulkan-1_real.dll` for build-time export checks. From the repository root run `python tools/package_alpha.py`. Only the loader digest goes into the package. Run `python tests/portable.py PATH_TO_PRIVATE_RESEARCH_WORKSPACE` to check the installer on temporary copies and compare a cold and cached conversion against a reference sample.
+For a developer build use a separate checkout with the Vulkan headers and SPIRV-Tools builds in [BUILD-RU.md](https://github.com/MrKrut0y/DoomPascal/blob/main/BUILD-RU.md), Python 3.13, PyInstaller 6.16.0, pefile and MinGW x64 including strip. Place a local copy of your verified system Vulkan loader at `originals/vulkan-1_real.dll` for build-time export checks. From the repository root run `python tools/package_alpha.py`. Only the loader digest goes into the package. Run `python tests/portable.py PATH_TO_PRIVATE_RESEARCH_WORKSPACE` to check the installer on temporary copies and compare a cold and cached conversion against a reference sample.
 
 For independent reports include GPU, driver, game build, last visible screen and exit code. Please omit personal details and game files. This project makes no priority claim and is unaffiliated with id Software, Bethesda and NVIDIA.
 

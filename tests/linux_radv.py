@@ -33,7 +33,7 @@ for family,pci in [('POLARIS10','1002:67df'),('VEGA10','1002:687f'),('NAVI10','1
     initial=dict(before,pci=pci,name='Radeon test')
     good=dict(after,pci=pci,name='Radeon test')
     assert dp.eligible(good) and dp.classify(initial)=='rt_off'
-    with patch.dict(os.environ,{'SteamAppId':'3017860'},clear=True),patch('worker.check',side_effect=RuntimeError('no tools')),patch.object(dp,'probe',side_effect=[[initial],[good]]),patch.object(dp.os,'execvpe') as launch:
+    with patch.dict(os.environ,{'SteamAppId':'3017860'},clear=True),patch('notice.start'),patch('worker.check',side_effect=RuntimeError('no tools')),patch.object(dp,'probe',side_effect=[[initial],[good]]),patch.object(dp.os,'execvpe') as launch:
         dp.run(['--no-intro','--','Steam path','a b','+r_irradianceVolume','1'])
         exe,args,settings=launch.call_args.args
         assert exe=='Steam path' and args[:4]==['Steam path','a b','+r_irradianceVolume','1']

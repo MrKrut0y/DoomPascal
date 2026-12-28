@@ -20,6 +20,7 @@ def choose(key, *options):
     with patch.object(sys, 'argv', ['DoomPascal.exe', *options]), \
          patch.object(sys.stdin, 'isatty', return_value=True), \
          patch('builtins.input', side_effect=[key, '0']) as prompt, \
+         patch.object(launcher.updates.Check, 'start'), \
          patch.object(pascal, 'locate',return_value=(Path('steam.exe'), Path('Game'))), \
          patch.object(launcher, 'choose_folder',return_value=None), \
          patch.object(pascal, 'run', return_value='restored') as run, \
@@ -53,7 +54,7 @@ for russian in (False, True):
         assert choose(None,'--check').args[0]=='check'
         assert choose(None,'--restore').args[0]=='restore'
         assert choose(None,'--no-intro','--check').kwargs['no_intro']
-        for flags in (('--direct','--steam'),('--steam','--game-dir','x'),('--direct','--restore'),('--diagnose','--game-dir','x'),('--rt-baseline','--diagnose'),('--rt-baseline','--restore'),('--diagnose','--no-intro'),('--diagnose','--restore'),('--hot',),('--limit','75'),('--combined',),('--profile',),('--opt',),
+        for flags in (('--disable-updates','--no-intro'),('--enable-updates','--check'),('--direct','--steam'),('--steam','--game-dir','x'),('--direct','--restore'),('--diagnose','--game-dir','x'),('--rt-baseline','--diagnose'),('--rt-baseline','--restore'),('--diagnose','--no-intro'),('--diagnose','--restore'),('--hot',),('--limit','75'),('--combined',),('--profile',),('--opt',),
                       ('--gpu-profile',),('--sync','submit'),('--restore','--no-intro'),
                       ('--check','--restore'),('--rt-miss',),('--no-preload',),('--prepare',)):
             with contextlib.redirect_stderr(io.StringIO()):

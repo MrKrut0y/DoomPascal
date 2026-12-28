@@ -5,6 +5,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'linux'))
 import doompascal as dp
 import worker
+import notice
 
 def gpu(pci,query,fp16):
     caps=dict.fromkeys(dp.REQUIRED,True)
@@ -36,8 +37,9 @@ dp.ROOT=Path(sys.argv[1]).resolve()
 for cards,flags,expect in (
         ([apu],[],'native_rt'),([apu],['--rt-off'],'rt_off_native'),
         ([apu,gtx],[],'pascal'),([vega],[],'rt_off'),([rtx],['--rt-off'],'rt_off_native'),([rx],['--rt-off'],'rt_off_native'),([old],[],'rt_off'),([gtx],['--rt-off'],'rt_off'),([old],['--rt-off'],'rt_off'),([old,gtx],[],'pascal'),([gtx],[],'pascal'),([gtx,rtx],[],'native_rt'),([rx],['--rt-baseline'],'baseline')):
-    with patch.dict(os.environ,{'SteamAppId':'3017860','VK_INSTANCE_LAYERS':'third','VK_LAYER_PATH':'/original'},clear=True),patch.object(dp,'probe',side_effect=[cards,[dict(cards[0],features=rtx['features'])] if expect=='rt_off' else cards]),patch.object(dp.os,'execvpe') as run,patch.object(worker,'check'),patch.object(worker,'launch') as launch,contextlib.redirect_stdout(io.StringIO()):
+    with patch.dict(os.environ,{'SteamAppId':'3017860','VK_INSTANCE_LAYERS':'third','VK_LAYER_PATH':'/original'},clear=True),patch.object(dp,'probe',side_effect=[cards,[dict(cards[0],features=rtx['features'])] if expect=='rt_off' else cards]),patch.object(notice,'start') as check_updates,patch.object(dp.os,'execvpe') as run,patch.object(worker,'check'),patch.object(worker,'launch') as launch,contextlib.redirect_stdout(io.StringIO()):
         dp.run(flags+['--no-intro','--','/a b/proton','app.exe'])
+        check_updates.assert_called_once_with(dp.VERSION)
         if expect in ('pascal','rt_off','rt_off_native'):
             cmd,env=launch.call_args.args
             assert '+r_allowRayTracingOnOlderGPUs' in cmd and not run.called

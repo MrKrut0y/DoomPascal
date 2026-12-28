@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""DoomPascal 0.5.0. Steam/Proton launcher and isolated Vulkan capability test."""
+"""DoomPascal 0.5.1. Steam/Proton launcher and isolated Vulkan capability test."""
 import ctypes as c
 import json, os, sys, subprocess
 from pathlib import Path
+VERSION='0.5.1'
 LAYER='VK_LAYER_DOOMPASCAL_compat'
 ROOT=Path(__file__).resolve().parent
 U,P,S=c.c_uint32,c.c_void_p,c.c_char_p
@@ -201,6 +202,9 @@ def run(args):
     if args in (['--compile'],['--scan']):
         print(json.dumps(scan(args[0]=='--compile')))
         return 0
+    if len(args)==1 and args[0] in ('--check-updates','--disable-updates','--enable-updates'):
+        import notice
+        return notice.command(args[0],VERSION)
     options=set()
     while args and args[0] in ('--no-intro','--rt-baseline','--rt-off'):
         options.add(args[0])
@@ -211,7 +215,7 @@ def run(args):
     if baseline and off:raise RuntimeError('Choose either --rt-off or --rt-baseline.')
     diagnostic=not args or args==['--diagnose']
     if not diagnostic and not (args[0]=='--' and len(args)>1):
-        print('Usage: python3 doompascal.py [--diagnose | [--no-intro] [--rt-off | --rt-baseline] -- %command%]')
+        print('Usage: python3 doompascal.py [--diagnose | --check-updates | --disable-updates | --enable-updates | [--no-intro] [--rt-off | --rt-baseline] -- %command%]')
         return 2
     if sys.platform!='linux':raise RuntimeError('Use DoomPascal.exe on Windows.')
     if any(os.getenv(k) for k in ('RADV_FORCE_FAMILY','AMD_FORCE_FAMILY','RADV_NULL_DEVICE')):
@@ -219,6 +223,12 @@ def run(args):
         return 2
     if not diagnostic and os.getenv('SteamAppId',os.getenv('SteamGameId'))!='3017860':
         raise RuntimeError('Launch only through Steam AppID 3017860.')
+    if not diagnostic:
+        try:
+            import notice
+            notice.start(VERSION)
+        except (ImportError,OSError):
+            pass
     initial=probe(os.environ,False)
     print('Vulkan:',json.dumps(initial,ensure_ascii=True),flush=True)
     choice=next(((m,d) for discrete in (True,False)
