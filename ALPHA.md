@@ -1,8 +1,8 @@
-# DoomPascal 0.5.1 · Windows x64 and Linux (Steam/Proton)
+# DoomPascal 0.5.2 · Windows x64 and Linux (Wine/Proton)
 
 [English installation guide](README.md) · [Инструкция на русском](README.ru.md)
 
-For Linux x86-64, see [Steam and Proton](README.md#linux). Each Steam launch checks for updates in the background. See [Linux notifications and settings](README.md#update-checks-on-linux) for desktop and terminal options. Both launchers detect the GPU. Compatible GTX, RTX and Radeon cards can opt into RT Off with Vulkan 1.3. Selected Radeon cards on Linux also have a Mesa RADV fallback.
+For Linux x86-64, see [Steam and Proton](README.md#launching-through-steam-and-proton) or [choose a game folder](README.md#choosing-a-game-folder-on-linux) for direct launch with Wine or umu-run. Each game launch checks for updates in the background. See [Linux notifications and settings](README.md#update-checks-on-linux) for desktop and terminal options. Both launchers detect the GPU. Compatible GTX, RTX and Radeon cards can opt into RT Off with Vulkan 1.3. Selected Radeon cards on Linux also have a Mesa RADV fallback.
 
 Run `DoomPascal.exe --diagnose` to check GPUs before launching. See the [Windows GPU reports](README.md) for results on the GTX 1650 (4 GB), GTX 1080, GTX 1080 Ti and RTX 3070. Other GPUs and Proton remain experimental.
 

@@ -4,7 +4,7 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**DoomPascal 0.5.1** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
+**DoomPascal 0.5.2** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
 
 I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100).
 
@@ -20,7 +20,7 @@ A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPasc
 
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-051.txt`.
+3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-052.txt`.
 4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Reports are never sent automatically.
 
 ### Automatic profile selection
@@ -36,7 +36,7 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 ## Windows · Install and play
 
 1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
-2. Use **DoomPascal-0.5.1.zip**.
+2. Use **DoomPascal-0.5.2.zip**.
 3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
 4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
 5. Leave the console open while playing. The first launch can take several minutes.
@@ -91,7 +91,7 @@ If a check fails, compare your game and driver versions with the test system bel
 
 ## Linux
 
-**Steam and Proton on x86-64 Linux.** Extract the entire `DoomPascal` folder into your home directory. You need Python 3, 64-bit Vulkan and a GPU driver. Pascal and RT Off also require the `spirv-tools` package with SPIR-V 1.6 support. Back up your saves and enable Proton for the game in Steam. Leave the Windows EXE unused.
+**Linux x86-64.** Extract the entire `DoomPascal` folder into your home directory. You need Python 3, 64-bit Vulkan and a GPU driver. Pascal and RT Off also require the `spirv-tools` package with SPIR-V 1.6 support. Back up your saves. For the Steam version, enable Proton. For a separate installation, see [Choosing a game folder on Linux](#choosing-a-game-folder-on-linux). You can leave DoomPascal.exe unused.
 
 The launcher checks driver features and selects the first eligible profile.
 
@@ -102,6 +102,8 @@ The launcher checks driver features and selects the first eligible profile.
 | `rt_off` | Optional on compatible GTX cards. Automatic on compatible AMD GPUs and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
 | `rt_off_native` | Optional RT Off on compatible RTX and Radeon GPUs with Vulkan 1.3, Ray Query and FP16. |
 | `linux_radv` | Selected RX 580, Vega and RX 5000 cards on Mesa RADV can fall back to [Mesa software ray tracing](https://docs.mesa3d.org/drivers/radv.html) if RT Off is unavailable or fails preflight. |
+
+### Launching through Steam and Proton
 
 1. Check the driver without starting the game by running `python3 "$HOME/DoomPascal/linux/doompascal.py" --diagnose` in a terminal. Look for `profile=...`.
 2. Save your previous Steam launch options. Open DOOM's Properties and enter this single line in Launch Options.
@@ -120,11 +122,31 @@ The `--no-intro` flag skips startup videos. You can add it before `--` in the st
 
 The script sets per-launch variables only. The Pascal and RT Off caches live under `$XDG_CACHE_HOME/doompascal` or `~/.cache/doompascal`. Allow time for shader translation on first launch. Steam must see the mod folder, driver and system tools. Check this especially on Flatpak. On multi-GPU systems use the same adapter in Steam and the terminal.
 
-**Synthetic pipeline compilation was checked on virtual Mesa adapters and software Vulkan. Gameplay under Proton remains unverified.** The game launcher still checks drivers. For reports include the GPU, driver and Proton versions, `profile` line and last error.
+**Synthetic pipeline compilation was checked on virtual Mesa adapters and software Vulkan. Gameplay under Wine and Proton remains unverified.** The game launcher still checks drivers. For reports include the GPU, driver and Proton versions, `profile` line and last error.
+
+### Choosing a game folder on Linux
+
+For the Steam version, use the `%command%` instructions above. If you have a separate installation that runs under Wine, open a terminal and run the following command.
+
+```sh
+python3 "$HOME/DoomPascal/linux/doompascal.py" --choose-folder
+```
+
+Select the folder containing `DOOMTheDarkAges.exe` and `base`. If neither Zenity nor KDialog is available, enter the path in the terminal. The selection applies to one launch.
+
+You can also specify the path directly. This example skips the startup videos.
+
+```sh
+python3 "$HOME/DoomPascal/linux/doompascal.py" --game-dir "$HOME/Games/DOOM The Dark Ages" --no-intro
+```
+
+DoomPascal uses `wine` or `wine64` by default. To use Proton outside Steam, install [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) and add `--runner umu-run`. If the game already has its own prefix, specify its folder with `--prefix "$HOME/Games/doom-prefix"`.
+
+Add `--rt-off` for experimental RT Off or `--diagnose` to check the folder, runner and Vulkan without starting the game. Any client or sign-in requirements still apply.
 
 ### Update checks on Linux
 
-Each time you launch through Steam and Proton, DoomPascal checks [GitHub releases](https://github.com/MrKrut0y/DoomPascal/releases) in the background, including pre-releases. If an update is available, `notify-send` displays a desktop notification. On desktops that support notification buttons, click **Open release** to open the page in your browser via `xdg-open`. DoomPascal never downloads or installs updates automatically.
+Each time you launch the game through Steam or directly, DoomPascal checks [GitHub releases](https://github.com/MrKrut0y/DoomPascal/releases) in the background, including pre-releases. If an update is available, `notify-send` displays a desktop notification. On desktops that support notification buttons, click **Open release** to open the page in your browser via `xdg-open`. DoomPascal never downloads or installs updates automatically.
 
 If notifications are unavailable, check from a terminal. This command prints a link when a newer release is available.
 

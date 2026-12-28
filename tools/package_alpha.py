@@ -58,10 +58,10 @@ run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--con
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 # Package only the reviewed files, even on a rebuild in a used directory.
 from zipfile import ZipFile,ZIP_DEFLATED
-archive=Path('DoomPascal-0.5.1.zip')
+archive=Path('DoomPascal-0.5.2.zip')
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     z.write('tools/updates.py','DoomPascal/linux/updates.py')
-    for name in ('doompascal.py','worker.py','notice.py'):
+    for name in ('doompascal.py','worker.py','notice.py','game_folder.py'):
         z.write('linux/'+name,'DoomPascal/linux/'+name)
     for name in ('promote.py','batch.py','amd_batch.py'):
         z.write('tools/'+name,'DoomPascal/linux/translator/'+name)

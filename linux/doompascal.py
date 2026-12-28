@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""DoomPascal 0.5.1. Steam/Proton launcher and isolated Vulkan capability test."""
+"""DoomPascal 0.5.2. Linux launcher and isolated Vulkan capability test."""
 import ctypes as c
-import json, os, sys, subprocess
+import argparse, json, os, sys, subprocess
 from pathlib import Path
-VERSION='0.5.1'
+VERSION='0.5.2'
 LAYER='VK_LAYER_DOOMPASCAL_compat'
 ROOT=Path(__file__).resolve().parent
 U,P,S=c.c_uint32,c.c_void_p,c.c_char_p
@@ -205,23 +205,38 @@ def run(args):
     if len(args)==1 and args[0] in ('--check-updates','--disable-updates','--enable-updates'):
         import notice
         return notice.command(args[0],VERSION)
-    options=set()
-    while args and args[0] in ('--no-intro','--rt-baseline','--rt-off'):
-        options.add(args[0])
-        args=args[1:]
-    skip='--no-intro' in options
-    baseline='--rt-baseline' in options
-    off='--rt-off' in options
+    # Steam owns all tokens after the separator, including any matching launcher flags.
+    split=args.index('--') if '--' in args else len(args)
+    cmd=list(args[split+1:])
+    parser=argparse.ArgumentParser(allow_abbrev=False,description='Steam: -- %command% | Direct: --choose-folder or --game-dir PATH')
+    source=parser.add_mutually_exclusive_group()
+    source.add_argument('--choose-folder',action='store_true')
+    source.add_argument('--game-dir',metavar='PATH')
+    parser.add_argument('--runner',choices=('wine','wine64','umu-run'))
+    parser.add_argument('--prefix',metavar='PATH',help='Existing Wine prefix for direct launch')
+    for flag in ('no-intro','rt-off','rt-baseline','diagnose'):
+        parser.add_argument('--'+flag,action='store_true')
+    options=parser.parse_args(args[:split])
+    skip,baseline,off=options.no_intro,options.rt_baseline,options.rt_off
     if baseline and off:raise RuntimeError('Choose either --rt-off or --rt-baseline.')
-    diagnostic=not args or args==['--diagnose']
-    if not diagnostic and not (args[0]=='--' and len(args)>1):
-        print('Usage: python3 doompascal.py [--diagnose | --check-updates | --disable-updates | --enable-updates | [--no-intro] [--rt-off | --rt-baseline] -- %command%]')
-        return 2
+    direct=options.choose_folder or options.game_dir is not None
+    if split<len(args) and (direct or options.diagnose or not cmd):
+        raise RuntimeError('Use -- %command% only for a Steam launch without folder options.')
+    if not direct and (options.runner or options.prefix is not None):
+        raise RuntimeError('--runner and --prefix need --choose-folder or --game-dir.')
+    diagnostic=options.diagnose or not (direct or cmd)
     if sys.platform!='linux':raise RuntimeError('Use DoomPascal.exe on Windows.')
     if any(os.getenv(k) for k in ('RADV_FORCE_FAMILY','AMD_FORCE_FAMILY','RADV_NULL_DEVICE')):
         print('Simulation detected. Refusing to start a game with null hardware.')
         return 2
-    if not diagnostic and os.getenv('SteamAppId',os.getenv('SteamGameId'))!='3017860':
+    game_dir=None
+    if direct:
+        import game_folder
+        folder=game_folder.choose() if options.choose_folder else options.game_dir
+        if folder is None:return 0
+        cmd,game_dir,overrides=game_folder.prepare(folder,options.runner,options.prefix)
+        print('Direct:',cmd[0],'|',game_dir,flush=True)
+    elif not diagnostic and os.getenv('SteamAppId',os.getenv('SteamGameId'))!='3017860':
         raise RuntimeError('Launch only through Steam AppID 3017860.')
     if not diagnostic:
         try:
@@ -271,7 +286,7 @@ def run(args):
         env=preflight(profile)
     print('profile='+profile+' | '+dev['name']+' | Gameplay unverified.',flush=True)
     if diagnostic:return 0
-    cmd=list(args[1:])
+    if direct:env.update(overrides)
     if profile in ('linux_radv','pascal','rt_off','rt_off_native'):
         flags=[('+r_allowRayTracingOnOlderGPUs','1'),('+r_rayTraceOpaqueUseRayQueries','0'),
                ('+r_irradianceVolume','0'),('+r_raytracedReflections','0')]
@@ -281,7 +296,9 @@ def run(args):
     if skip and '+com_skipIntroVideo' not in cmd:cmd.extend(['+com_skipIntroVideo','1'])
     if profile in ('pascal','rt_off','rt_off_native'):
         import worker
+        if direct:return worker.launch(cmd,env,game_dir)
         return worker.launch(cmd,env)
+    if direct:return subprocess.run(cmd,cwd=game_dir,env=env).returncode
     os.execvpe(cmd[0],cmd,env)
 
 if __name__=='__main__':

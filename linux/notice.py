@@ -1,4 +1,4 @@
-"""Optional update notifications for Steam/Proton and manual terminal checks."""
+"""Optional update notifications for Linux launches and manual terminal checks."""
 import os
 from pathlib import Path
 import shutil

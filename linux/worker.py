@@ -1,4 +1,4 @@
-"""Local Pascal translator. Serve a private Unix socket only for one Steam session."""
+"""Local Pascal translator. Serve a private Unix socket only for one game session."""
 import contextlib,hashlib,os,shutil,socketserver,struct,subprocess,sys,tempfile,threading
 from pathlib import Path
 
@@ -133,6 +133,6 @@ def session(mode='pascal'):
                     thread.join()
         finally:os.chdir(cwd)
 
-def launch(cmd,env):
+def launch(cmd,env,game_dir=None):
     with session(env['DOOMPASCAL_PROFILE']) as (path,cwd):
-        return subprocess.run(cmd,cwd=cwd,env=dict(env,DOOMPASCAL_WORKER=path)).returncode
+        return subprocess.run(cmd,cwd=game_dir or cwd,env=dict(env,DOOMPASCAL_WORKER=path)).returncode
