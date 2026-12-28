@@ -12,7 +12,7 @@ The GTX 1080 Ti delivers **around 66 FPS** at Full HD (1920×1080) on the lowest
 
 ## Windows · GPU checks
 
-**DoomPascal 0.4.0 is a pre-release.** I tested the game on the **GTX 1080 Ti**. The game is also [confirmed](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938) to work on the **GTX 1080**.
+**DoomPascal 0.4.0 is a pre-release.** I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/1#issuecomment-8128559938), [**GTX 1650**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/8#issue-7330981135), [**RTX 3070**](https://github.com/MrKrut0y/doom-dark-ages-gtx-1080-ti/issues/3#issuecomment-8132603100).
 
 Support for other GPUs and Proton is experimental. [Linux instructions](#linux).
 
