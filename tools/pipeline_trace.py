@@ -16,7 +16,12 @@ def summary(lines):
     counts = dict(started=0, returned=0, successful=0, failed=0, rejected=0,
                   other_results=0)
     malformed = 0
+    serial = resumed = False
     for line in lines:
+        if line.startswith('gfx-mode serial=1 '):
+            serial = True
+        if line.startswith('gfx-mode serial=0 '):
+            resumed = True
         if not line.startswith(('gfx ', 'shader result=0 module=')):
             continue
         if not line.endswith('\n'):
@@ -61,6 +66,8 @@ def summary(lines):
                     elif re.fullmatch('[a-f0-9]{8}', row['inline']):
                         stage['inline'] = row['inline']
                     items[index]['stages'].append(stage)
+            elif event == 'wait':
+                entry['phase'] = 'waiting'
             elif event == 'driver':
                 entry['phase'] = 'driver'
             elif event == 'end':
@@ -82,7 +89,8 @@ def summary(lines):
             malformed += 1
     # Several driver calls may be in flight when a different thread crashes.
     pending = [entry for _, entry in active.values()]
-    return dict(**counts, incomplete_count=len(pending), incomplete=pending[-8:],
+    return dict(**counts, startup_serial=serial, parallel_resumed=resumed,
+                incomplete_count=len(pending), incomplete=pending[-8:],
                 recent=list(recent), last_nonzero=list(errors), malformed_lines=malformed)
 
 
@@ -95,9 +103,26 @@ class Startup:
         self.errors = deque(maxlen=6)
         self.malformed = 0
         self.limited = self.presented = False
+        self.conversions = {}
+        self.finished = self.failed = 0
 
     def read(self, stream):
         for line in stream:
+            if line.startswith('conversion '):
+                m = re.fullmatch(r'conversion (begin|driver|failed|end) tid=(\d{1,10}) source=([0-9a-f]{8})(?: result=(-?\d{1,10}))?\n',line)
+                if not m:
+                    self.malformed += 1
+                    continue
+                phase,tid,source,result=m.groups()
+                key=(int(tid),source)
+                if phase in ('begin','driver'):
+                    self.conversions[key]=dict(thread=int(tid),source=source,
+                                               phase='translation' if phase=='begin' else 'driver')
+                else:
+                    self.conversions.pop(key,None)
+                    if phase=='failed' or result!='0':self.failed+=1
+                    else:self.finished+=1
+                continue
             if not line.startswith('startup '):
                 yield line
                 continue
@@ -107,7 +132,7 @@ class Startup:
             m = re.fullmatch(r'startup begin id=(\d{1,6}) tid=(\d{1,10}) api=(vk[A-Za-z0-9]{1,90})\n',line)
             if m:
                 key,tid,api = int(m[1]),int(m[2]),m[3]
-                if key in self.pending or not 0 < key <= 16384:
+                if key in self.pending or not 0 < key <= 24576:
                     self.malformed += 1
                     continue
                 self.pending[key] = dict(id=key,thread=tid,api=api)
@@ -127,6 +152,8 @@ class Startup:
 
     def finish(self):
         return dict(calls=self.calls, first_present=self.presented, truncated=self.limited,
+                    shader_conversions=dict(created=self.finished,failed=self.failed,
+                        pending_count=len(self.conversions),pending=list(self.conversions.values())[-8:]),
                     incomplete_count=len(self.pending), incomplete=list(self.pending.values())[-8:],
                     recent=list(self.recent), last_errors=list(self.errors), malformed_lines=self.malformed)
 

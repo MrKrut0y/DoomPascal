@@ -7,17 +7,27 @@ namespace startup_trace {
 inline std::atomic<bool> done{false};
 inline std::atomic<unsigned> next{};
 constexpr unsigned limit=16384;
+inline std::atomic<unsigned> important{};
+constexpr unsigned reserve=8192;
+inline bool essential(const char* name){
+    // Large image pools can exhaust the normal budget before the first shader.
+    for(auto api:{"vkCreateShaderModule","vkCreateGraphicsPipelines","vkCreateComputePipelines",
+                  "vkCreateSwapchainKHR","vkGetSwapchainImagesKHR","vkAcquireNextImageKHR",
+                  "vkAcquireNextImage2KHR","vkQueueSubmit","vkQueueSubmit2","vkQueuePresentKHR",
+                  "vkWaitForFences","vkQueueWaitIdle","vkDeviceWaitIdle"})
+        if(!strcmp(name,api))return true;
+    return false;
+}
 struct Call {
     unsigned id=0;
     explicit Call(const char* name){
         if(done.load(std::memory_order_relaxed) || !capture())return;
         auto seq=next.fetch_add(1,std::memory_order_relaxed)+1;
         if(seq>limit){
-            if(seq==limit+1){
-                done=true;
-                record("startup limit");
-            }
-            return;
+            if(seq==limit+1)record("startup limit");
+            if(!essential(name))return;
+            seq=limit+important.fetch_add(1,std::memory_order_relaxed)+1;
+            if(seq>limit+reserve){done=true;return;}
         }
         id=seq;
         record("startup begin id=%u tid=%lu api=%s",id,GetCurrentThreadId(),name);

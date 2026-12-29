@@ -69,6 +69,7 @@ class TestUpdates(unittest.TestCase):
              patch.object(sys.stdin,'isatty',return_value=True),patch.object(launcher.msvcrt,'kbhit',return_value=False), \
              patch.object(launcher.pascal,'locate',return_value=('steam','game')), \
              patch.object(launcher,'choose_folder',return_value=None), \
+             patch.object(launcher.pascal.gpucheck,'VERSION','0.5.9'), \
              patch.object(u,'fetch',side_effect=['v0.5.0','v0.6.0']) as fetch, \
              patch('builtins.input',side_effect=['4','0','0']),redirect_stdout(StringIO()) as out:
             self.assertEqual(launcher.main(),0)

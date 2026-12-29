@@ -201,6 +201,25 @@ def game_running(child,elapsed):
         return None
     return False
 
+def off_snapshot(stats,elapsed,loaded,warm,total,cached,errors,pending):
+    # A black screen may never produce the regular end-of-session report.
+    # Read the log while the driver is running. Never finish the session here.
+    try:
+        pid,tick=stats.graphics_log()
+        if not pid or not tick:return False
+        startup={}
+        graphics=pipeline_trace.report(pid,tick,startup)
+        if not startup or stats.presents():return False
+        report=dict(version=gpucheck.VERSION,phase='startup',session_seconds=round(elapsed,3),
+                    shader_pass='rt_off_native' if tr.keep_fp16 else 'rt_off',
+                    preloaded=loaded,memory_hits=warm,requests=total,file_hits=cached,
+                    errors=errors,processed=warm+total,pending_requests=pending,
+                    graphics_pipelines=graphics,vulkan_startup=startup)
+        atomic(HOME/'evidence/last-session-off.json',json.dumps(report,indent=2).encode())
+        return True
+    except (OSError,ValueError):
+        return False
+
 def pump(launch,notify,hits,loaded,setup,stats):
     seen=set(tr.queue.glob('*.request'))
     pending={}
@@ -210,6 +229,8 @@ def pump(launch,notify,hits,loaded,setup,stats):
     last=0
     start=time.monotonic()
     total=cached=errors=0
+    next_snapshot=30
+    announced=False
     notify('waiting')
     child=launch()
     with futures.ThreadPoolExecutor(5) as pool:
@@ -254,6 +275,11 @@ def pump(launch,notify,hits,loaded,setup,stats):
                 if running is None:
                     active=False
                 elif running:
+                    if tr.raster and now-start>=next_snapshot and not stats.presents():
+                        next_snapshot=now-start+30
+                        if off_snapshot(stats,now-start,loaded,warm,total,cached,errors,len(pending)) and not announced:
+                            notify('snapshot',str(HOME/'evidence/last-session-off.json'))
+                            announced=True
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
                     active=True
@@ -265,13 +291,14 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     report['shader_pass']=('rt_off_native' if tr.keep_fp16 else 'rt_off') if tr.raster else 'base'
                     report['profile']=stats.finish()
                     if tr.raster:
+                        report['phase']='finished'
                         report['skipped']=stats.off_counts()
                         startup={}
                         graphics=pipeline_trace.report(*stats.graphics_log(),startup=startup)
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-059.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-060.json'),payload)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
@@ -315,7 +342,7 @@ def native_session(launch,notify,baseline):
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
                 atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-059.json',data)
+                atomic(HOME/'evidence/last-session-060.json',data)
                 notify('rt_done',summary,baseline)
                 return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:

@@ -8,8 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION='0.5.9'
-REPORT='gpu-check-059.txt'
+VERSION='0.6.0'
+REPORT='gpu-check-060.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll

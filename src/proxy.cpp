@@ -517,6 +517,11 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
     if(r==VK_SUCCESS && capture() && testGPU(g)){
         display::physical.store(g);
         display::logical.store(*out);
+#ifdef AMD_RASTER
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(g,&properties);
+        graphics_trace::configure(*out,properties);
+#endif
     }
     record("vkCreateDevice result=%d",r);return r;
 }
@@ -546,6 +551,10 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
     uint32_t sourceHash=0;
     bool accepted=shader(ci->pCode,ci->codeSize,&sourceHash);
     uint32_t finalHash=sourceHash;
+#ifdef AMD_RASTER
+    const bool track=capture() && !accepted;
+    if(track)record("conversion begin tid=%lu source=%08x",GetCurrentThreadId(),sourceHash);
+#endif
 #ifdef LIVE
     std::vector<uint32_t> converted;
     if(!accepted && capture() && !rejectedModule.load()){
@@ -557,6 +566,9 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
             }else record("channel failed error=%lu bytes=%zu",GetLastError(),converted.size()*4);
         }catch(...){record("translation failed");}
     }
+#endif
+#ifdef AMD_RASTER
+    if(track)record("conversion %s tid=%lu source=%08x",accepted?"driver":"failed",GetCurrentThreadId(),sourceHash);
 #endif
     if(!accepted && capture()){rejectedModule=true;record("capture STOP shader");*out=VK_NULL_HANDLE;return VK_ERROR_FEATURE_NOT_PRESENT;}
 #ifdef PORTABLE
@@ -579,6 +591,7 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
 #endif
     auto r=vkCreateShaderModule(d,ci,a,out);
 #ifdef AMD_RASTER
+    if(track)record("conversion end tid=%lu source=%08x result=%d",GetCurrentThreadId(),sourceHash,int(r));
     record("shader result=%d module=%p device=%p source=%08x final=%08x converted=%u",
            r,r==VK_SUCCESS?(void*)*out:nullptr,(void*)d,sourceHash,finalHash,unsigned(original!=ci->pCode));
 #else
@@ -619,6 +632,9 @@ VkResult trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR *info){
     if(gpustats::enabled() && stats[rtstats::present]%gpustats::stride==0)rtstats::add(rtstats::gpuSamples);
     rtstats::presentInterval();
     auto r=vkQueuePresentKHR(q,info);
+#ifdef AMD_RASTER
+    graphics_trace::presented(r);
+#endif
     if((queues::usesMarker(queues::mode())) && (r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR))queues::after(q,info);
     rtstats::add(rtstats::present);
     if(r!=VK_SUCCESS && r!=VK_SUBOPTIMAL_KHR)rtstats::add(rtstats::errors);
@@ -651,8 +667,16 @@ VkResult trace_vkCreateGraphicsPipelines(VkDevice d,VkPipelineCache c,uint32_t n
             }
         }
     }
-    call.enter();
-    auto r=call.finish(vkCreateGraphicsPipelines(d,c,n,i,a,o));
+    VkResult r;
+    {
+        std::unique_lock<std::recursive_mutex> gate(graphics_trace::pipelineLock,std::defer_lock);
+        if(call.id && graphics_trace::serialDevice.load()==d){
+            record("gfx wait id=%llu tid=%lu",call.id,call.tid);
+            gate.lock();
+        }
+        call.enter();
+        r=call.finish(vkCreateGraphicsPipelines(d,c,n,i,a,o));
+    }
 #else
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;
     for(unsigned j=0;j<n;j++)for(unsigned k=0;k<i[j].stageCount;k++)if(!stageInfo(i[j].pStages[k])&&capture()){std::fill_n(o,n,VK_NULL_HANDLE);return VK_ERROR_FEATURE_NOT_PRESENT;}

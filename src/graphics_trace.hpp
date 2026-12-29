@@ -3,7 +3,28 @@
 
 // One ID per Vulkan call, not per pipeline. A batch shares a single VkResult.
 // Write before entering the driver. Never hold the log lock across Vulkan.
+#include <mutex>
+
 namespace graphics_trace {
+// Only gate DOOM's startup graphics work on RX 5700 / 5700 XT. Never
+// serialize submissions, shader conversion, compute, or frame presentation.
+inline std::atomic<VkDevice> serialDevice{VK_NULL_HANDLE};
+inline std::recursive_mutex pipelineLock;
+inline bool affected(const VkPhysicalDeviceProperties& props){
+    return props.vendorID==0x1002 && props.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU &&
+           (props.deviceID==0x731f || props.deviceID==0x731e) &&
+           std::strstr(props.deviceName,"5700")!=nullptr;
+}
+inline void configure(VkDevice d,const VkPhysicalDeviceProperties& props){
+    if(!affected(props))return;
+    serialDevice.store(d);
+    record("gfx-mode serial=1 pci=%04x",props.deviceID);
+}
+inline void presented(VkResult r){
+    if((r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR) && serialDevice.exchange(VK_NULL_HANDLE))
+        record("gfx-mode serial=0 first_present=1");
+}
+
 using Clock=std::chrono::steady_clock;
 struct Call {
     static inline std::atomic<unsigned long long> sequence{};
