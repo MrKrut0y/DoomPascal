@@ -70,7 +70,7 @@ struct Call {
     }
     void enter(){
         if(!id)return;
-        record("gfx driver id=%llu tid=%lu",id,tid);
+        record("gfx driver id=%llu tid=%lu at_us=%lld",id,tid,(long long)startup_watch::elapsedUs());
         started=Clock::now();
     }
     VkResult finish(VkResult result,const char* phase="driver")const{

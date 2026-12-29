@@ -138,7 +138,7 @@ def choose_folder():
 
 
 def main():
-    parser=argparse.ArgumentParser(allow_abbrev=False,description='RX 5000 AMD Lab 2 | Windows x64 | RT Off')
+    parser=argparse.ArgumentParser(allow_abbrev=False,description='RX 5000 AMD Lab 3 | Windows x64 | RT Off')
     actions=parser.add_mutually_exclusive_group()
     for flag in ('diagnose','restore','check'):
         actions.add_argument('--'+flag,action='store_true')
@@ -149,7 +149,7 @@ def main():
     parser.add_argument('--mode',choices=(1,2,3,4),type=int)
     args=parser.parse_args()
     action='diagnose' if args.diagnose else 'restore' if args.restore else 'check' if args.check else 'play'
-    print('DoomPascal | RX 5000 AMD Lab 2 | 0.6.0 | RT Off',flush=True)
+    print('DoomPascal | RX 5000 AMD Lab 3 | 0.6.0 | RT Off',flush=True)
     if action in ('restore','diagnose') and (args.game_dir or args.direct or args.steam or args.xbox):
         parser.error('Choose a game only for play or --check.')
     options={}
@@ -172,8 +172,8 @@ def main():
                         method='Xbox' if isinstance(client,xbox.Package) else 'Steam' if client else text('Direct','Прямой запуск')
                         print(method+' | '+str(game))
                 if args.mode is None:
-                    print(text('1  Request no optimization for the target pipeline (Enter)\n2  Discard target fragments (diagnostic only)\n3  Control / parallel\n4  Control / serial\n5  Choose game folder\n0  Exit',
-                               '1  Запросить отключение оптимизации для выбранного конвейера (Enter)\n2  Пропустить отрисовку его фрагментов (только диагностика)\n3  Контроль / параллельно\n4  Контроль / по очереди\n5  Выбрать папку игры\n0  Выход'))
+                    print(text('1  Request no optimization for startup pipelines (Enter)\n2  Discard fragments from eight shader pairs (menu only)\n3  Control / parallel\n4  Control / serial\n5  Choose game folder\n0  Exit',
+                               '1  Запросить отключение оптимизации конвейеров при запуске (Enter)\n2  Пропустить отрисовку фрагментов восьми пар шейдеров (только меню)\n3  Контроль / параллельно\n4  Контроль / по очереди\n5  Выбрать папку игры\n0  Выход'))
                     try:key=input('> ').strip() or '1'
                     except (EOFError,KeyboardInterrupt):return 0
                     if key=='0':return 0
@@ -190,7 +190,7 @@ def main():
                     if not folder:continue
                     options['selection']=folder
                 options['lab_mode']=number
-                print('AMD Lab 2 | #'+str(number)+' | '+'FP16'+' | '+
+                print('AMD Lab 3 | #'+str(number)+' | '+'FP16'+' | '+
                       (text('parallel','параллельно') if number<4 else text('serial','по очереди')))
                 if number==2:
                     print(text('Some objects may disappear. Stop at the menu.',

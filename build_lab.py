@@ -34,7 +34,7 @@ if '--package' in sys.argv:
     run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console','--name','DoomPascal-RX5000',*args,
         '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/launcher.py')
 if '--zip' in sys.argv:
-    zipname='DoomPascal-RX5000-AMD-Lab-2.zip'
+    zipname='DoomPascal-RX5000-AMD-Lab-3.zip'
     with zipfile.ZipFile(zipname,'w',zipfile.ZIP_DEFLATED) as z:
         z.write('dist/DoomPascal-RX5000.exe','DoomPascal-RX5000.exe')
         for n in [Path('README.md'),Path('README.ru.md'),*sorted(Path('licenses').glob('*.txt'))]:z.write(n,n.as_posix())

@@ -82,6 +82,7 @@ static void record(const char *fmt,...) {
 #ifdef AMD_RASTER
 #include "rtstats.hpp"
 #include "amd.hpp"
+#include "startup_watch.hpp"
 #include "graphics_trace.hpp"
 #include "rx_target.hpp"
 #endif
@@ -384,6 +385,9 @@ VkResult trace_vkQueueSubmit2(VkQueue q,uint32_t n,const VkSubmitInfo2* b,VkFenc
     return vkQueueSubmit2(q,n,b,f);
 }
 VkResult trace_vkCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out){
+#ifdef AMD_RASTER
+    if(capture())startup_watch::begin();
+#endif
     record("instance launcher=%d buildMode=%d api=%u",int(launcher()),LAUNCHER_TEST,ci->pApplicationInfo?ci->pApplicationInfo->apiVersion:0);
     auto r=vkCreateInstance(ci,a,out);record("instance result=%d",r);return r;
 }
@@ -426,7 +430,25 @@ void trace_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice g,VkPhysicalDeviceFeatu
 }
 void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,VkFormatProperties2 *p){
     vkGetPhysicalDeviceFormatProperties2(g,fmt,p);
-    if(fmt==91)record("fmt91 buffer=%08x",p->formatProperties.bufferFeatures);
+    if(fmt!=VK_FORMAT_R16G16B16A16_UNORM)return;
+#ifdef AMD_RASTER
+    // Only the idTechLauncher compatibility probe needs this format bit.
+    // The game and unrelated devices retain the exact driver response.
+    if(launcher() && testGPU(g)){
+        auto& flags=p->formatProperties.bufferFeatures;
+        const auto before=flags;
+        flags|=VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR;
+        rtstats::View marker(true);
+        if(marker.data){
+            auto view=marker.data+rtstats::labOffset;
+            InterlockedExchange64(view+rtstats::formatBefore,before);
+            InterlockedExchange64(view+rtstats::formatAfter,flags);
+            InterlockedIncrement64(view+rtstats::formatSeen);
+        }
+        record("launcher fmt91 original=%08x reported=%08x",before,flags);
+    }
+#endif
+    record("fmt91 buffer=%08x",p->formatProperties.bufferFeatures);
 }
 VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out){
     record("vkCreateDevice requested");
@@ -532,6 +554,7 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
 #ifdef AMD_RASTER
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g,&properties);
+        startup_watch::begin();
         graphics_trace::configure(*out,properties);
 #endif
     }
@@ -612,7 +635,7 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
 #endif
     auto r=vkCreateShaderModule(d,ci,a,out);
 #ifdef AMD_RASTER
-    if(r==VK_SUCCESS && capture() && original==ci->pCode)rx_target::remember(d,*out,sourceHash,sourceBytes);
+    if(r==VK_SUCCESS && capture())rx_target::remember(d,*out,sourceHash,sourceBytes,original!=ci->pCode);
     if(track)record("conversion end tid=%lu source=%08x result=%d",GetCurrentThreadId(),sourceHash,int(r));
     record("shader result=%d module=%p device=%p source=%08x final=%08x converted=%u",
            r,r==VK_SUCCESS?(void*)*out:nullptr,(void*)d,sourceHash,finalHash,unsigned(original!=ci->pCode));
@@ -655,6 +678,7 @@ VkResult trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR *info){
     rtstats::presentInterval();
     auto r=vkQueuePresentKHR(q,info);
 #ifdef AMD_RASTER
+    if(r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR)startup_watch::finish();
     graphics_trace::presented(r);
 #endif
     if((queues::usesMarker(queues::mode())) && (r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR))queues::after(q,info);
@@ -745,6 +769,7 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     if(!real)return nullptr;
 #define WRAP(x) if(!strcmp(name,#x))return (PFN_vkVoidFunction)trace_##x
 #ifdef AMD_RASTER
+    if(!strcmp(name,"vkGetPhysicalDeviceFormatProperties2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceFormatProperties2;
     if(!strcmp(name,"vkGetPhysicalDeviceProperties2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceProperties2;
     if(!strcmp(name,"vkGetPhysicalDeviceFeatures2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceFeatures2;
 #endif

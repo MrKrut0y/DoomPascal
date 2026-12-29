@@ -23,7 +23,7 @@ void VKAPI_CALL vkDestroyShaderModule(VkDevice,VkShaderModule m,const VkAllocati
 VkResult VKAPI_CALL vkCreateGraphicsPipelines(VkDevice,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* i,const VkAllocationCallbacks*,VkPipeline*){
     unsigned mode=rtstats::labMode();
     assert(n==1 && i->pStages[0].module==v);
-    assert(i->flags==((mode==1 && calls<2)?VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT:0));
+    assert(i->flags==((mode==1)?VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT:0));
     assert(i->pStages[1].module==((mode==2 && !fail && calls<2)?t:f));
     calls++;
     return calls==1 ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
@@ -31,6 +31,19 @@ VkResult VKAPI_CALL vkCreateGraphicsPipelines(VkDevice,VkPipelineCache,uint32_t 
 }
 int main(){
     using namespace rx_target;
+    startup_watch::begin();
+    EXCEPTION_RECORD event{};
+    EXCEPTION_POINTERS info{&event,nullptr};
+    event.ExceptionCode=EXCEPTION_BREAKPOINT;
+    assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
+    event.ExceptionCode=EXCEPTION_ACCESS_VIOLATION;
+    event.NumberParameters=2;event.ExceptionInformation[0]=1;
+    assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
+    Sleep(2);
+    event.ExceptionInformation[0]=0;
+    assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
+    startup_watch::finish();
+    assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
     static_assert(role(0xb05bc80f,76532)==vertex && role(0x4633a8cd,210108)==fragment);
     static_assert(role(0xb05bc80f,76536)==other && role(0x4633a8ce,210108)==other);
     static_assert(role(0x6261a817,308)==other && role(0xdceed8a2,320)==other);
@@ -47,6 +60,9 @@ int main(){
     VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     ci.stageCount=2;ci.pStages=s;ci.pNext=&ri;ci.pRasterizationState=&rs;
     assert(matches(ci));
+    rs.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;assert(matches(ci));
+    rs.cullMode=VK_CULL_MODE_NONE;assert(matches(ci));
+    rs.rasterizerDiscardEnable=VK_TRUE;assert(!matches(ci));rs.rasterizerDiscardEnable=VK_FALSE;
     s[1].pName="other";assert(!matches(ci));s[1].pName="main";
     VkPipeline out{};
     auto run=[&](){return trace_vkCreateGraphicsPipelines(d,VK_NULL_HANDLE,1,&ci,nullptr,&out);};
@@ -57,5 +73,16 @@ int main(){
     trace_vkDestroyShaderModule(d,f,nullptr);
     assert(!pair(d,s));assert(run()==VK_SUCCESS);
     remember(d,f,0x4633a8cd,210108);assert(pair(d,s));forget(d);assert(!pair(d,s));
+    struct Key {uint32_t vhash,bytes,fhash,size;};
+    for(auto k:{Key{0x8c3b884c,113348,0x98f131a8,13792},Key{0x866dd28a,94464,0x98cd0d1d,608260},
+                Key{0x30eae1fa,80272,0xbaf273dd,211780},Key{0xdb32f829,68512,0x1958aa11,44084},
+                Key{0x9415039a,320,0x30065163,320},Key{0xbc3db760,320,0x0fe4dd0a,320},
+                Key{0xd30680e7,320,0x6238148b,320}}){
+        remember(d,v,k.vhash,k.bytes);remember(d,f,0x4633a8cd,210108);
+        assert(!pair(d,s));forget(d,f);remember(d,f,k.fhash,k.size);
+        assert(pair(d,s));forget(d);
+    }
+    remember(d,v,0x9415039a,320);remember(d,f,0x30065163,320,true);
+    assert(!pair(d,s));forget(d);
     assert(calls==3 && destroyed==int(rtstats::labMode()==2));
 }

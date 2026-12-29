@@ -24,9 +24,13 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
             subprocess.run([exe],cwd=base,timeout=12,check=True)
             a=stats.lab()['target']
             print(mode,a,flush=True)
-            assert a['eligible']==a['entered']==a['returned']==2 and a['nonzero']==1
-            assert a['applied']==[2,1,0,0][mode-1] and a['fragment_failures']==int(mode==2)
+            watch=stats.lab()['startup_watch']
+            assert watch['enabled'] and watch['access_violations']==2 and watch['last_access']=='read'
+            assert 0<=watch['first_us']<watch['last_us']<=watch['end_us'] and watch['last_thread']
+            assert a['eligible']==a['entered']==a['returned']==(3 if mode==1 else 2) and a['nonzero']==1
+            assert a['applied']==[3,1,0,0][mode-1] and a['fragment_failures']==int(mode==2)
             g=pipeline_trace.report(*stats.graphics_log())
-            assert g['failed']==1 and g['successful']==2 and len(g['target_calls'])==2
+            assert g['failed']==1 and g['successful']==2 and len(g['target_calls'])==(3 if mode==1 else 2)
+            if mode==1:assert g['target_calls'][-1]['target_action']=='no_opt_extra'
             if mode==2:assert g['target_calls'][1]['target_action']=='original_after_failure'
 print('PASS production pair, cleanup, fallback and error reporting')

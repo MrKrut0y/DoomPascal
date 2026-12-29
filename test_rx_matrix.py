@@ -13,11 +13,22 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     shutil.copyfile(Path(os.environ['WINDIR'])/'System32/vulkan-1.dll',base/'vulkan-1_real.dll')
     flags=['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include']
     subprocess.run([*flags,'tests/startup_interrupted.cpp','build/libreal.a','-o',exe],check=True)
+    launcher=base/'idTechLauncher.exe'
+    shutil.copyfile(exe,launcher)
+    for pci in ('731e','731f','7340','67df'):
+        with rtstats.session(queue,mode=1) as stats:
+            subprocess.run([launcher,pci],cwd=base,timeout=15,check=True)
+            fmt=stats.lab()['launcher_format91']
+            assert fmt['queries']==int(pci!='67df')
+            if pci!='67df':
+                assert fmt['adjusted'] and fmt['original']=='00000058' and fmt['reported']=='20000058'
+    print('PASS launcher-only format adjustment and unaffected device',flush=True)
     for pci in ('731e','731f','7340'):
         for mode in (1,2,3,4):
             with rtstats.session(queue,mode=mode) as stats:
                 subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
                 x=stats.lab()
+                assert not x['launcher_format91']['queries'] and x['startup_watch']['enabled']
                 assert x['device_id']==pci and x['serial']==(mode==4)
                 assert x['game_proxy_seen'] and not x['flags']['older_gpu']
                 s={}

@@ -178,7 +178,7 @@ def cleanup():
 REPORT_PATH=None
 def save_lab(report,stats):
     global REPORT_PATH
-    report.update(lab='RX 5000 AMD Lab 2',experiment=stats.lab())
+    report.update(lab='RX 5000 AMD Lab 3',experiment=stats.lab())
     if 'profile' not in report:report['profile']=stats.finish()
     if report.get('phase')!='waiting':
         x=report['experiment']
@@ -189,9 +189,16 @@ def save_lab(report,stats):
             report.get('direct_exit','0x00000000')!='0x00000000'):
         import fault_event
         report['windows_fault']=fault_event.lookup(stats.graphics_log()[0],getattr(stats,'started_at',time.time()))
+    watch=report['experiment']['startup_watch']
+    graphics=report.get('graphics_pipelines',{})
+    if watch.get('last_thread'):
+        # Correlation only. An application can handle a first-chance exception.
+        watch['pending_on_last_thread']=[c['id'] for c in graphics.get('incomplete',[])
+            if c['thread']==watch['last_thread'] and c['phase']=='driver'
+            and 0 < c.get('driver_start_us',0) <= (watch.get('last_us') or 0)]
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
-        name='RX5000-Lab2-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        name='RX5000-Lab3-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
         base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
         REPORT_PATH=base/name
     try:atomic(REPORT_PATH,payload)
@@ -216,7 +223,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,me
                 stats.started_at=time.time()
                 try:
                     save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
-                    print('AMD Lab 2 | '+str(REPORT_PATH),flush=True)
+                    print('AMD Lab 3 | '+str(REPORT_PATH),flush=True)
                     return pump(launch,notify,hits,loaded,setup,stats)
                 except Exception:
                     if not getattr(stats,'lab_finished',False):
@@ -342,9 +349,17 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     report['launch']=stats.method
                     if child is not None and child.poll() is not None:
                         report['direct_exit']='0x%08X'%(child.returncode&0xffffffff)
+                        # Kernel timestamps avoid the launcher's polling and queue-drain delay.
+                        try:
+                            timestamps=(ctypes.c_ulonglong*4)()
+                            fn=ctypes.WinDLL('kernel32').GetProcessTimes
+                            values=[ctypes.byref(timestamps,i*8) for i in range(4)]
+                            if fn(ctypes.c_void_p(int(child._handle)),*values) and timestamps[1]>=timestamps[0]:
+                                report['direct_process_ms']=round((timestamps[1]-timestamps[0])/10000,3)
+                        except (AttributeError,OSError,ValueError,TypeError):pass
                     save_lab(report,stats)
                     stats.lab_finished=True
-                    print('\nAMD Lab 2 | '+str(REPORT_PATH),flush=True)
+                    print('\nAMD Lab 3 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:

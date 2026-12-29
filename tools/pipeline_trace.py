@@ -69,7 +69,7 @@ def summary(lines):
                     items[index]['stages'].append(stage)
             elif event == 'target':
                 action = row['action']
-                if action not in ('different_state','preparing_fragment','original_after_failure','discard','no_opt','control'):
+                if action not in ('different_state','no_opt_extra','preparing_fragment','original_after_failure','discard','no_opt','control'):
                     raise ValueError
                 if 'target_action' not in entry:
                     targets.append(entry)
@@ -79,6 +79,7 @@ def summary(lines):
                 entry['phase'] = 'waiting'
             elif event == 'driver':
                 entry['phase'] = 'driver'
+                if 'at_us' in row:entry['driver_start_us']=int(row['at_us'])
             elif event == 'end':
                 phase = row['phase']
                 if phase not in ('driver', 'invalid_stage', 'rejected_shader'):

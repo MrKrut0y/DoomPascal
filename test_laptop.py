@@ -54,6 +54,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
             assert(create(d,VK_NULL_HANDLE,2,batch,nullptr,more)==VK_SUCCESS);
             for(auto m:more)vkDestroyPipeline(d,m,nullptr);
             ''').replace('16 graphics pipelines, 8 calls','32 graphics pipelines, 24 calls')
+    code=code.replace('auto back=rs;back.cullMode','auto back=rs;back.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;back.cullMode')
     f=base/'probe.cpp'
     f.write_text(code)
     subprocess.run(['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include',f,'-o',game/p.installations.EXE],check=True)
@@ -90,11 +91,15 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert g['successful']==24 and not g['incomplete_count'] and g['startup_serial']==(mode==4)
                 assert report['processed']==0 and not report['errors'] and not g['malformed_lines']
                 target=x['target']
-                assert target['pair_seen']==16 and target['eligible']==target['entered']==target['returned']==8
-                assert target['applied']==(8 if mode<=2 else 0)
+                assert target['pair_seen']==16 and target['eligible']==target['entered']==target['returned']==16
+                assert target['applied']==(16 if mode<=2 else 0)
                 assert not target['nonzero'] and not target['fragment_failures']
                 from collections import Counter
-                assert Counter(c['target_action'] for c in g['target_calls'])=={'different_state':8,target['requested']:8}
+                assert Counter(c['target_action'] for c in g['target_calls'])=={target['requested']:16}
+                assert report['direct_process_ms']>=2000 and x['startup_watch']['enabled']
+                assert all(c['driver_start_us']>=0 for c in g['target_calls'])
+                assert not x['launcher_format91']['queries']
+                print('PROCESS ms',report['direct_process_ms'],'POLL s',report['session_seconds'],flush=True)
                 assert all(c['result']==0 for c in g['target_calls'])
                 assert all(not stage['converted'] for entry in g['recent'] for item in entry['items'] for stage in item['stages'])
                 print('PASS MODE',mode,x['precision'],'serial',x['serial'],'converted',report['processed'],'cache',report['memory_hits'],'restored',flush=True)
