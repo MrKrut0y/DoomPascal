@@ -1,19 +1,40 @@
 #pragma once
-// CPU Lab 3. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 4. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
 #include <cstring>
 #include "vector_apply.hpp"
+#include "cpu_cache.hpp"
 namespace cpu_lab {
-enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks, field_count };
+enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
+    cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
+    peak_ticks, slow_samples, rechecks, recheck_ticks, form_base, field_count=form_base+240 };
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
-inline bool apply(CONTEXT& c, const Op& o) noexcept {
+inline LONG64 stamp() noexcept {
+    LARGE_INTEGER t{};
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+struct Sample {
+    LONG64 reads=0,math=0;
+    unsigned count=0;
+    unsigned char forms[16];
+    void record(const Op& o) noexcept {
+        // 3 operand orders, 10 opcodes, float/double, register/memory, XMM/YMM.
+        unsigned id=((o.code>>4)-9)*10+(o.code&15)-6;
+        if(id<30 && count<16)
+            forms[count++]=static_cast<unsigned char>(id*8+4*o.wide+2*o.memory+(o.width==32));
+    }
+};
+inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr) noexcept {
     constexpr DWORD basic=CONTEXT_INTEGER|CONTEXT_CONTROL;
     if ((c.ContextFlags&basic)!=basic || o.kind==Kind::invalid) return false;
     if (o.kind==Kind::bmi || o.kind==Kind::movbe){
+        auto before=sample && o.memory ? stamp():0;
         if(!general(c,o))return false;
+        if(before)sample->reads+=stamp()-before;
         c.Rip+=o.size;
         return true;
     }
@@ -38,17 +59,23 @@ inline bool apply(CONTEXT& c, const Op& o) noexcept {
         for(unsigned i=0;i<o.width/4;i++){
             if(a.get<int32_t>(i)>=0)continue;
             auto addr=base+(uint64_t(int64_t(idx.get<int32_t>(i)))<<o.scale);
+            auto before=sample?stamp():0;
             if(!readOperand(addr,out.v+i*4,4))return false;
+            if(sample)sample->reads+=stamp()-before;
         }
     }else{
         if(o.memory){
+            auto before=sample?stamp():0;
             if(!readOperand(address(c,o),b.v,o.bytes))return false;
+            if(sample)sample->reads+=stamp()-before;
         }else b=read(o.rhs);
         if(o.kind==Kind::fma){
             // Preserve caller rounding mode, DAZ and FTZ. Decline unmasked FP traps.
             if((csr&0x1f80)!=0x1f80)return false;
+            auto before=sample?stamp():0;
             if(o.wide)muladd<uint64_t>(o,out,a,b,csr);
             else muladd<uint32_t>(o,out,a,b,csr);
+            if(sample){sample->math+=stamp()-before;sample->record(o);}
         }else if(o.map==1 && o.code==0xd7){
             uint32_t bits=0;
             for(unsigned i=0;i<32;++i)bits|=uint32_t(b.v[i]>>7)<<i;
@@ -91,7 +118,7 @@ inline PVOID registration=nullptr;
 // Continue only over consecutive FMA3 instructions in the same executable
 // region on CPUs with no FMA3. Stop at any other instruction. No code writes.
 inline bool batch_fma=false;
-inline unsigned adjacent(CONTEXT& c, size_t available) noexcept {
+inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr) noexcept {
     if(!batch_fma || (c.EFlags&0x100) ||
        ((c.ContextFlags&CONTEXT_DEBUG_REGISTERS)==CONTEXT_DEBUG_REGISTERS && (c.Dr7&255)))return 0;
     unsigned extra=0;
@@ -101,7 +128,7 @@ inline unsigned adjacent(CONTEXT& c, size_t available) noexcept {
            p[3]<0x96 || p[3]>0xbf || (p[3]&15)<6)break;
         Op next{};
         if(!decode(p,available>15?15:unsigned(available),next) ||
-           next.kind!=Kind::fma || !apply(c,next))break;
+           next.kind!=Kind::fma || !apply(c,next,sample))break;
         ++extra;
         available-=next.size;
     }
@@ -113,19 +140,36 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     if(e.ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION || e.ExceptionFlags!=0 ||
        c.Rip!=reinterpret_cast<uintptr_t>(e.ExceptionAddress)) return EXCEPTION_CONTINUE_SEARCH;
     auto p=reinterpret_cast<const unsigned char*>(e.ExceptionAddress);
-    // Sample handler time only. Windows dispatch and resume are outside this interval.
-    LARGE_INTEGER begin{};
-    const bool measure=(InterlockedIncrement64(counters+exceptions)&63)==1 &&
-                        QueryPerformanceCounter(&begin);
-    MEMORY_BASIC_INFORMATION region{};
-    if(!VirtualQuery(p,&region,sizeof(region)) || region.AllocationBase!=image ||
-       region.Type!=MEM_IMAGE || region.State!=MEM_COMMIT ||
-       !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY)) ||
-       (region.Protect&PAGE_GUARD)) return EXCEPTION_CONTINUE_SEARCH;
-    const auto left=reinterpret_cast<uintptr_t>(region.BaseAddress)+region.RegionSize-c.Rip;
-    unsigned size=left>15?15:unsigned(left);
-    Op op{};
-    if(!decode(p,size,op)){
+    // Disperse samples across instruction patterns. Recheck a small subset of
+    // hits through the original validation path to measure it on the actual EXE.
+    const auto ordinal=uint64_t(InterlockedIncrement64(counters+exceptions));
+    const auto pick=(ordinal*0x9e3779b97f4a7c15ULL)>>53;
+    const bool measure=pick<32;
+    const LONG64 begin=measure?stamp():0;
+    Sample details;
+    auto sample=measure?&details:nullptr;
+    auto cached=lookup(p,image);
+    const bool recheck=cached && pick==0;
+    const bool hit=cached && !recheck;
+    size_t left=page_left(c.Rip);
+    unsigned size=0;
+    unsigned char bytes[15]{};
+    Op decoded{};
+    if(!hit){
+        MEMORY_BASIC_INFORMATION region{};
+        if(!VirtualQuery(p,&region,sizeof(region)) || region.AllocationBase!=image ||
+           region.Type!=MEM_IMAGE || region.State!=MEM_COMMIT ||
+           !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY)) ||
+           (region.Protect&PAGE_GUARD))return EXCEPTION_CONTINUE_SEARCH;
+        left=reinterpret_cast<uintptr_t>(region.BaseAddress)+region.RegionSize-c.Rip;
+        size=left>15?15:unsigned(left);
+        std::memcpy(bytes,p,size);
+        if(decode(bytes,size,decoded)){
+            if(!recheck)remember(p,image,region.Protect,bytes,decoded);
+            cached=&decoded;
+        }else cached=nullptr;
+    }
+    if(!cached){
         InterlockedIncrement64(counters+unknown);
         LONG64 bytes[2]{};
         std::memcpy(bytes,p,size);
@@ -140,19 +184,45 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         }
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    if(!apply(c,op)){
+    const auto& op=*cached;
+    const LONG64 after_lookup=measure?stamp():0;
+    if(!apply(c,op,sample)){
         InterlockedIncrement64(counters+bad_context);
         return EXCEPTION_CONTINUE_SEARCH;
     }
     const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
         op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
-    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size) : 0;
+    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample) : 0;
     if(extra)InterlockedExchangeAdd64(counters+batched,extra);
     InterlockedExchangeAdd64(counters+category,1+extra);
+    if(hit)InterlockedIncrement64(counters+cache_hits);
     if(measure){
-        LARGE_INTEGER end{};
-        if(QueryPerformanceCounter(&end) && end.QuadPart>=begin.QuadPart){
-            InterlockedExchangeAdd64(counters+ticks,end.QuadPart-begin.QuadPart);
+        const auto elapsed=stamp()-begin;
+        const auto find_time=after_lookup-begin;
+        if(elapsed>=0 && find_time>=0){
+            InterlockedExchangeAdd64(counters+ticks,elapsed);
+            InterlockedExchangeAdd64(counters+lookup_ticks,find_time);
+            InterlockedExchangeAdd64(counters+operand_ticks,details.reads);
+            InterlockedExchangeAdd64(counters+math_ticks,details.math);
+            if(hit){
+                InterlockedIncrement64(counters+hot_samples);
+                InterlockedExchangeAdd64(counters+hot_lookup_ticks,find_time);
+            }
+            if(recheck){
+                InterlockedIncrement64(counters+rechecks);
+                InterlockedExchangeAdd64(counters+recheck_ticks,find_time);
+            }
+            auto maximum=InterlockedCompareExchange64(counters+peak_ticks,0,0);
+            while(maximum<elapsed){
+                auto prior=InterlockedCompareExchange64(counters+peak_ticks,elapsed,maximum);
+                if(prior==maximum)break;
+                maximum=prior;
+            }
+            LARGE_INTEGER frequency{};
+            if(QueryPerformanceFrequency(&frequency) && elapsed>=frequency.QuadPart/10000)
+                InterlockedIncrement64(counters+slow_samples);
+            for(unsigned i=0;i<details.count;++i)
+                InterlockedIncrement64(counters+form_base+details.forms[i]);
             InterlockedIncrement64(counters+timed);
         }
     }

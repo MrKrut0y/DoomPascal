@@ -16,7 +16,16 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<24Q")
+CPU=struct.Struct("<274Q")
+
+def fma_name(slot):
+    opcode, variant=divmod(slot,8)
+    order, op=divmod(opcode,10)
+    root=('VFMADDSUB','VFMSUBADD','VFMADD','VFMADD','VFMSUB','VFMSUB',
+          'VFNMADD','VFNMADD','VFNMSUB','VFNMSUB')[op]
+    suffix=('S' if op in (3,5,7,9) else 'P')+('D' if variant&4 else 'S')
+    return f"{root}{(132,213,231)[order]}{suffix} {'ymm' if variant&1 else 'xmm'} {'mem' if variant&2 else 'reg'}"
+
 LOG_ID=struct.Struct('<2Q')
 LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
@@ -48,6 +57,16 @@ class Session:
         state,handled,unknown,invalid,fma,avx2,bmi,movbe=result[:8]
         calls,extra,sampled,ticks=result[20:24]
         mean=round(ticks*1e6/(self.frequency*sampled),3) if sampled and self.frequency else None
+        hits,look,read,math,hot,hot_ticks,peak,slow,checks,check_ticks=result[24:34]
+        def micro(total,n=sampled):
+            return round(total*1e6/(self.frequency*n),3) if n and self.frequency else None
+        sections=dict(lookup=micro(look),operand_read=micro(read),fma_math=micro(math),
+                      other=micro(max(0,ticks-look-read-math)))
+        fast=dict(hits=hits,hit_percent=round(100*hits/calls,2) if calls else None,
+                  hit_samples=hot,mean_hit_lookup_us=micro(hot_ticks,hot),
+                  rechecks=checks,mean_recheck_lookup_us=micro(check_ticks,checks))
+        forms=sorted(((fma_name(i),v) for i,v in enumerate(result[34:]) if v),
+                     key=lambda row:-row[1])
         samples=[]
         for i in range(8,20,3):
             size,low,high=result[i:i+3]
@@ -60,7 +79,10 @@ class Session:
                     unsupported=unknown,missing_context_or_operand=invalid,
                     unknown_instruction_windows=samples,
                     exception_calls=calls,avoided_fma_exceptions=extra,
-                    handler_samples=sampled,mean_sampled_handler_us=mean)
+                    handler_samples=sampled,mean_sampled_handler_us=mean,
+                    mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
+                    samples_over_100us=slow,decode_cache=fast,
+                    top_sampled_fma_forms=dict(forms[:10]))
 
     def save_cpu(self,queue,final=False):
         report=self.cpu()
@@ -72,26 +94,28 @@ class Session:
         point=dict(seconds=round(time.monotonic()-self.started,3),
                    presents=report['present_calls'],exceptions=report['exception_calls'],
                    fma3=report['emulated_fma3'],avoided=report['avoided_fma_exceptions'],
-                   available_ram_mb=free)
+                   available_ram_mb=free,cache_hits=report['decode_cache']['hits'],
+                   timed=report['handler_samples'],handler_mean_us=report['mean_sampled_handler_us'])
         self.history.append(point)
         self.history=self.history[-60:]
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
                       recent_samples=self.history)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-3.json'
+        dest=queue.parent.parent/'evidence'/'cpu-lab-4.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 3 report could not be saved.',flush=True)
+            if final:print('CPU Lab 4 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 3',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 4',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
-                  report['missing_context_or_operand'],'| saved:',report['avoided_fma_exceptions'],flush=True)
+                  report['missing_context_or_operand'],'| saved:',report['avoided_fma_exceptions'],
+                  '| cache hits:',report['decode_cache']['hits'],flush=True)
         if final:print(dest.absolute(),flush=True)
 
     def progress(self,queue,elapsed):

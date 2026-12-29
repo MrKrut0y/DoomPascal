@@ -152,10 +152,20 @@ int main(){
         if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
     if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
+    static_assert(field_count==274);
+    if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
+       !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples] || !stats[rechecks]){
+        std::puts("FAIL instruction cache or timing coverage");return 9;
+    }
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
     std::printf("PASS VFMADD213PS memory exceptions=%lld incorrect=0, FMA3 hardware=%s\n",count_before,hf?"yes (test marker)":"no (real fault)");
     std::printf("PASS FMA3 chains: %lld exceptions avoided; synthetic us/op single=%.3f grouped=%.3f\n",stats[batched],single,grouped);
+    LARGE_INTEGER freq{};QueryPerformanceFrequency(&freq);
+    double us=1.e6/freq.QuadPart;
+    std::printf("PASS cache: %lld/%lld hits; lookup us cached=%.3f rechecked=%.3f\n",
+        stats[cache_hits],stats[exceptions],us*stats[hot_lookup_ticks]/stats[hot_samples],
+        us*stats[recheck_ticks]/stats[rechecks]);
     return 0;
 }
