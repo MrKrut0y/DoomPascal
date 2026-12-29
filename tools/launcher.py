@@ -2,6 +2,7 @@
 import argparse
 import ctypes
 import msvcrt
+import subprocess
 import os
 import updates
 import xbox_game as xbox
@@ -197,6 +198,8 @@ def main():
         'Start DOOM through Steam, Xbox / Microsoft Store or directly from a game folder.',
         'Запуск DOOM через Steam, Xbox / Microsoft Store или напрямую из папки игры.'))
     actions = parser.add_mutually_exclusive_group()
+    actions.add_argument('--cpu-test',action='store_true',
+                         help=text('Test the AVX fallback without DOOM', 'Проверить замену AVX2 без игры'))
     actions.add_argument('--diagnose',action='store_true',
                          help=text('Check Vulkan and GPUs without Steam', 'Проверить Vulkan и видеокарты без Steam'))
     actions.add_argument('--check', action='store_true',
@@ -221,6 +224,10 @@ def main():
     actions.add_argument('--enable-updates',action='store_true',
                          help=text('Enable update checks in the menu','Включить проверку обновлений в меню'))
     args = parser.parse_args()
+    if args.cpu_test:
+        if len(sys.argv)!=2:parser.error('--cpu-test must be used alone')
+        print('DoomPascal CPU Lab 1 | Windows x64 | VPCMPEQD',flush=True)
+        return subprocess.run([str(pascal.ROOT/'cpu-test.exe')],cwd=pascal.ROOT).returncode
     if args.disable_updates or args.enable_updates:
         if len(sys.argv)!=2:
             parser.error('Update settings must be used alone')
@@ -242,7 +249,7 @@ def main():
     if args.restore and args.no_intro:
         parser.error('--restore must be used alone')
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
+    print('DoomPascal CPU Lab 1 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=not sys.argv[1:] and sys.stdin.isatty()
     options={}
     if interactive:
@@ -258,6 +265,8 @@ def main():
     elif args.direct or args.steam or args.xbox:
         options['mode']='xbox' if args.xbox else 'direct' if args.direct else 'steam'
     if action=='play':
+        print(text('Experimental AVX fallback for VPCMPEQD registers only. Self-test: --cpu-test',
+                   'Экспериментальная замена только регистровой VPCMPEQD. Самопроверка: --cpu-test'))
         options['confirm']=confirm_build
         print(text('Keep this console open until the game exits and the original files are restored.',
                    'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)

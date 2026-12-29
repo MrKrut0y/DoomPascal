@@ -1,0 +1,93 @@
+#define WIN32_LEAN_AND_MEAN
+#include "../src/cpu_lab.hpp"
+#include <cstdio>
+#include <random>
+#include <array>
+#include <cassert>
+using Vec=std::array<uint32_t,8>;
+
+// This marker and the bridge exist only in the separate test program.
+// On AVX-only hardware the test executes the real AVX2 instruction and faults there.
+extern "C" char marker,comparison;
+extern "C" void run_compare(const Vec*,const Vec*,Vec*,int);
+asm(".text\nrun_compare:\n"
+    "vmovdqu (%rcx),%ymm0\nvmovdqu (%rdx),%ymm2\n"
+    "test %r9d,%r9d\njz comparison\n"
+    "marker: ud2\n"
+    "comparison: vpcmpeqd %ymm2,%ymm0,%ymm2\n"
+    "vmovdqu %ymm2,(%r8)\nvmovdqu %ymm0,32(%r8)\nvzeroupper\nret\n");
+
+static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
+    if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
+       p->ExceptionRecord->ExceptionAddress!=&marker) return EXCEPTION_CONTINUE_SEARCH;
+    auto record=*p->ExceptionRecord;
+    record.ExceptionAddress=&comparison;
+    EXCEPTION_POINTERS test{&record,p->ContextRecord};
+    test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(&comparison);
+    LONG result=cpu_lab::on_fault(&test);
+    if(result!=EXCEPTION_CONTINUE_EXECUTION){
+        // Safe test failure. Skip the compare and report the mismatch below.
+        test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(&comparison)+4;
+    }
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+int main(){
+    using namespace cpu_lab;
+    Op op{};
+    const unsigned char sample[]={0xc5,0xfd,0x76,0xd2};
+    assert(decode(sample,4,op) && op.dst==2 && op.lhs==0 && op.rhs==2 && op.size==4);
+    for(unsigned n=0;n<4;++n) assert(!decode(sample,n,op));
+    for(unsigned i=0;i<4096;++i){
+        unsigned l=i&15,r=(i>>4)&15,d=i>>8;
+        unsigned char bytes[]={0xc4,(unsigned char)(0xe1^((d&8)<<4)^((r&8)<<2)),
+           (unsigned char)(0x7d^(l<<3)),0x76,(unsigned char)(0xc0|((d&7)<<3)|(r&7))};
+        assert(decode(bytes,5,op) && op.dst==d && op.lhs==l && op.rhs==r && op.size==5);
+        assert(!decode(bytes,4,op));
+        if(r<8){
+            unsigned char shortop[]={0xc5,(unsigned char)(bytes[2]|(bytes[1]&128)),0x76,bytes[4]};
+            assert(decode(shortop,4,op) && op.dst==d && op.lhs==l && op.rhs==r && op.size==4);
+        }
+        bytes[4]&=0x3f;
+        assert(!decode(bytes,5,op));
+    }
+    for(unsigned i=0;i<256;++i){
+        unsigned char bad[]={0xc5,0xfd,(unsigned char)i,0xd2};
+        assert(decode(bad,4,op)==(i==0x76));
+    }
+    CONTEXT empty{};
+    assert(!apply(empty,Op{2,0,2,4}));
+    std::puts("PASS decoder: 6144 register forms, length checks, other opcodes and memory rejected");
+    LONG64 stats[field_count]{};
+    start(stats);
+    const bool hw=stats[state]==native;
+    if(!hw && stats[state]!=enabled){std::puts("AVX or Windows extended state unavailable");return 2;}
+    std::puts(hw?"AVX2=yes, using a test-only exception marker":"AVX2=no, using the real processor exception");
+    PVOID test=nullptr;
+    if(hw){
+        image=GetModuleHandleW(nullptr);
+        counters=stats;
+        test=AddVectoredExceptionHandler(1,bridge);
+        if(!test)return 3;
+    }
+    std::mt19937 gen(3470);
+    constexpr unsigned trials=16384;
+    for(unsigned i=0;i<trials;++i){
+        Vec x{},y{},expect{},dst[2]{},ref[2]{};
+        for(unsigned j=0;j<8;++j){
+            x[j]=i?gen():0;
+            y[j]=i && ((i>>j)&1)?(x[j]^(gen()|1u)):x[j];
+            expect[j]=x[j]==y[j]?UINT32_MAX:0;
+        }
+        if(hw)run_compare(&x,&y,ref,0);
+        run_compare(&x,&y,dst,hw);
+        if(dst[0]!=expect || dst[1]!=x || (hw && ref[0]!=dst[0]) || stats[handled]!=i+1){
+            std::printf("FAIL vector=%u handled=%lld unsupported=%lld context=%lld\n",i,stats[handled],stats[unknown],stats[bad_context]);
+            return 4;
+        }
+    }
+    if(test)RemoveVectoredExceptionHandler(test);
+    stop();
+    std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
+    return 0;
+}

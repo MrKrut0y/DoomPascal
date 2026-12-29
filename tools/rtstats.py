@@ -1,5 +1,6 @@
 """Shared memory layout defined by src/rtstats.hpp. The native path uses a separate mode word."""
-import mmap, secrets, struct
+import mmap, secrets, struct, json
+from pathlib import Path
 from contextlib import contextmanager
 
 FIELDS = ('attached','present','present_errors','trace','launch_points','trace_indirect',
@@ -15,6 +16,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
+CPU=struct.Struct("<5Q")
 LOG_ID=struct.Struct('<2Q')
 LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
@@ -27,6 +29,13 @@ class Session:
 
     def graphics_log(self):
         return LOG_ID.unpack_from(self.view,LOG_OFFSET)
+
+    def cpu(self):
+        state,handled,unknown,invalid,opcode=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
+        return dict(mode={0:'not_attached',1:'native_avx2',2:'avx_unavailable',
+                          3:'avx_fallback',4:'handler_unavailable'}.get(state,'unknown'),
+                    emulated_vpcmpeqd=handled,unsupported=unknown,missing_context=invalid,
+                    first_unknown_bytes=f'{opcode:010x}' if unknown else None)
 
     def off_counts(self):
         v=dict(zip(FIELDS,COUNTERS.unpack_from(self.view)))
@@ -47,7 +56,7 @@ def session(queue,native=False,baseline=False):
     locator=queue/'profile-v12'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
-    size=LOG_OFFSET+LOG_ID.size
+    size=LOG_OFFSET+LOG_ID.size+CPU.size
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
         struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)
@@ -57,3 +66,15 @@ def session(queue,native=False,baseline=False):
             yield Session(view)
         finally:
             locator.unlink(missing_ok=True)
+            report=Session(view).cpu()
+            dest=queue.parent.parent/'evidence'/'cpu-lab-1.json'
+            try:
+                dest.parent.mkdir(exist_ok=True,parents=True)
+                temp=dest.with_suffix('.tmp')
+                temp.write_text(json.dumps(report,indent=2),encoding='utf8')
+                temp.replace(dest)
+                print('CPU Lab 1',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+                      '| unsupported:',report['unsupported'],'| context errors:',report['missing_context'],flush=True)
+                print(dest.absolute(),flush=True)
+            except OSError:
+                print('CPU Lab 1 report could not be saved.',flush=True)

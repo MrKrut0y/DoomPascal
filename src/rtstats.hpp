@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include "cpu_lab.hpp"
 // Match tools/rtstats.py. The RT experiment is opt-in and separate from profiling.
 namespace rtstats {
 enum Counter { attached, present, errors, trace, points, indirect, blas, blasUpdate,
@@ -36,11 +37,19 @@ struct View {
         }
         HANDLE m=OpenFileMappingW(FILE_MAP_WRITE,FALSE,tag);
         if(!m)return;
-        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(count+4+shaderRows*shaderWords+logWords)*sizeof(LONG64)));
+        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(count+4+shaderRows*shaderWords+logWords+cpu_lab::field_count)*sizeof(LONG64)));
         CloseHandle(m);
-        if(data)InterlockedIncrement64(data+attached);
+        if(data){
+            InterlockedIncrement64(data+attached);
+            cpu_lab::start(data+count+4+shaderRows*shaderWords+logWords);
+        }
     }
-    ~View(){if(data)UnmapViewOfFile(const_cast<LONG64*>(data));}
+    ~View(){
+        if(data){
+            cpu_lab::stop();
+            UnmapViewOfFile(const_cast<LONG64*>(data));
+        }
+    }
 };
 inline volatile LONG64* counters(){static View map;return map.data;}
 inline bool experiment(){

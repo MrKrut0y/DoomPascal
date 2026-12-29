@@ -372,6 +372,7 @@ VkResult trace_vkQueueSubmit2(VkQueue q,uint32_t n,const VkSubmitInfo2* b,VkFenc
     return vkQueueSubmit2(q,n,b,f);
 }
 VkResult trace_vkCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out){
+    if(capture())rtstats::counters();
     record("instance launcher=%d buildMode=%d api=%u",int(launcher()),LAUNCHER_TEST,ci->pApplicationInfo?ci->pApplicationInfo->apiVersion:0);
     auto r=vkCreateInstance(ci,a,out);record("instance result=%d",r);return r;
 }
@@ -417,6 +418,7 @@ void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,
     if(fmt==91)record("fmt91 buffer=%08x",p->formatProperties.bufferFeatures);
 }
 VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out){
+    if(capture())rtstats::counters();
     record("vkCreateDevice requested");
 #ifdef PORTABLE
     // The engine may choose a different GPU than the first one enumerated.
@@ -732,6 +734,7 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     return real;
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
+    if(capture())rtstats::counters();
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
     return redirect(n,fn);

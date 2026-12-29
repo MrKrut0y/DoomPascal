@@ -24,6 +24,7 @@ static std::atomic<VkDevice> selected{};
 extern "C" {
 VKAPI_ATTR VkResult VKAPI_CALL trace_vkCreateDevice(VkPhysicalDevice gpu,const VkDeviceCreateInfo* info,
     const VkAllocationCallbacks* alloc,VkDevice* out){
+    if(capture())rtstats::counters();
     auto r=vkCreateDevice(gpu,info,alloc,out);
     if(r==VK_SUCCESS && capture() && rtstats::counters()){
         auto c=compat::inspect(gpu,vkGetPhysicalDeviceProperties,vkEnumerateDeviceExtensionProperties,vkGetPhysicalDeviceFeatures2);
@@ -81,6 +82,7 @@ static PFN_vkVoidFunction redirect(const char* name,PFN_vkVoidFunction real){
     return real;
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL trace_vkGetInstanceProcAddr(VkInstance i,const char* n){
+    if(capture())rtstats::counters();
     return redirect(n,vkGetInstanceProcAddr(i,n));
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL trace_vkGetDeviceProcAddr(VkDevice d,const char* n){

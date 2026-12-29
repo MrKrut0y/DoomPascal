@@ -1,0 +1,24 @@
+"""Smoke-test all four CPU Lab profiles on the AVX2 laptop without a game."""
+from pathlib import Path
+import os, sys, subprocess, shutil, tempfile, json
+sys.path.insert(0,'tools')
+import rtstats
+with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
+    root=Path(tmp)
+    env=dict(os.environ,LOCALAPPDATA=tmp,TEMP=tmp,TMP=tmp)
+    queue=root/'DoomPascalAlpha1/build/channel-v3'
+    queue.mkdir(parents=True)
+    game=root/'DOOMTheDarkAges.exe'
+    other=root/'idTechLauncher.exe'
+    subprocess.run(['g++','-std=c++17','-static','tests/lab_dll.cpp','-o',game],check=True)
+    shutil.copyfile(game,other)
+    shutil.copyfile(Path(env['WINDIR'])/'System32/vulkan-1.dll',root/'vulkan-1_real.dll')
+    for profile in ['proxy','native','off-native','amd']:
+        shutil.copyfile(Path('build')/(profile+'.dll'),root/'lab.dll')
+        for target,expected in [(other,'not_attached'),(game,'native_avx2')]:
+            with rtstats.session(queue,native=profile=='native') as stats:
+                subprocess.run([target,'+r_allowRayTracingOnOlderGPUs','1'],env=env,cwd=tmp,check=True,timeout=20)
+                data=stats.cpu()
+                assert data['mode']==expected and not data['emulated_vpcmpeqd'],data
+            assert json.loads((queue.parent.parent/'evidence/cpu-lab-1.json').read_text())==data
+        print('PASS',profile,'native AVX2 and launcher isolation')
