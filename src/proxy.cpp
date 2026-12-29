@@ -258,6 +258,8 @@ static bool stopPipelines(uint32_t n,VkPipeline *out){
 }
 #include "rtstats.hpp"
 #include "display.hpp"
+#include <type_traits>
+#include "pascal_vrs.hpp"
 #include "pacing.hpp"
 #include "rtprobe.hpp"
 #include "queues.hpp"
@@ -355,6 +357,7 @@ void trace_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2* info,VkQueue* 
     vkGetDeviceQueue2(d,info,q);
 }
 void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
+    pascal_vrs::release(d);
     gpustats::release(d,VK_NULL_HANDLE);
     if(queues::usesMarker(queues::mode()))return DirectQueues::release(d,a);
     vkDestroyDevice(d,a);
@@ -373,6 +376,12 @@ VkResult trace_vkQueueSubmit2(VkQueue q,uint32_t n,const VkSubmitInfo2* b,VkFenc
 }
 VkResult trace_vkCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out){
     record("instance launcher=%d buildMode=%d api=%u",int(launcher()),LAUNCHER_TEST,ci->pApplicationInfo?ci->pApplicationInfo->apiVersion:0);
+    // Publish the session log for both Pascal and RT Off, even on an early exit.
+    if(capture() && logTick)if(auto data=rtstats::counters()){
+        auto pos=data+rtstats::count+4+rtstats::shaderRows*rtstats::shaderWords;
+        InterlockedExchange64(pos+1,logTick);
+        InterlockedExchange64(pos,GetCurrentProcessId());
+    }
     auto r=vkCreateInstance(ci,a,out);record("instance result=%d",r);return r;
 }
 VkResult trace_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice gpu,const char *l,uint32_t *n,VkExtensionProperties *out){
@@ -515,6 +524,9 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
 #endif
     auto r=vkCreateDevice(g,&local,a,out);
     if(r==VK_SUCCESS && capture() && testGPU(g)){
+        auto caps=compat::inspect(g,vkGetPhysicalDeviceProperties,vkEnumerateDeviceExtensionProperties,
+                                  vkGetPhysicalDeviceFeatures2);
+        pascal_vrs::configure(*out,caps,local);
         display::physical.store(g);
         display::logical.store(*out);
 #ifdef AMD_RASTER
@@ -765,10 +777,17 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 }
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
+    if(capture()){
+        fn=pascal_vrs::resolve(d,n,fn);
+        if(fn && d && d==pascal_vrs::fixedDevice.load() && !strcmp(n,"vkDestroyDevice"))
+            return (PFN_vkVoidFunction)trace_vkDestroyDevice;
+    }
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    auto result=redirect(n,fn);
 #else
-    return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
+    auto result=redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
 #endif
+    if(!result && capture())record("device missing %s",n);
+    return result;
 }
 }

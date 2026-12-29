@@ -63,6 +63,7 @@ int main(){
             c.pipeline,c.accel,c.deferred,c.address,c.swap,c.query,c.fp16,c.mesh,c.status());
         if(c.nativeOff() || c.pascalOff())std::puts("rt_off_available=1");
         if(c.rx5000Off())std::puts("rx5000_fp16=1");
+        if(c.queried)std::printf("fragment_shading_rate_ext=%u\n",unsigned(c.shadingRate));
         candidate|=c.eligible() || c.native() || c.raster();
     }
     stage("vkDestroyInstance");

@@ -1,4 +1,4 @@
-"""DoomPascal 0.6.0 console launcher for Windows."""
+"""DoomPascal 0.6.1 console launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt

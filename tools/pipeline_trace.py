@@ -105,9 +105,27 @@ class Startup:
         self.limited = self.presented = False
         self.conversions = {}
         self.finished = self.failed = 0
+        self.missing = {}
+        self.vrs = dict(fallback_returned=False,default_called=False,other_called=False)
+        self.more_missing = False
 
     def read(self, stream):
         for line in stream:
+            if line.startswith('device missing '):
+                name=line[15:].strip()
+                if re.fullmatch(r'vk[A-Za-z0-9_]{1,100}',name):
+                    if len(self.missing)<128 or name in self.missing:
+                        self.missing[name]=self.missing.get(name,0)+1
+                    else:self.more_missing=True
+                continue
+            if line.startswith('vrs '):
+                device=re.fullmatch(r'vrs device pci=([a-f0-9]{4}:[a-f0-9]{4}) advertised=([01]) fixed=([01])\n',line)
+                if device:
+                    self.vrs.update(pci=device[1],advertised=device[2]=='1',fixed=device[3]=='1')
+                elif line=='vrs lookup fixed=1\n':self.vrs['fallback_returned']=True
+                elif line=='vrs call default=1\n':self.vrs['default_called']=True
+                elif line=='vrs call default=0\n':self.vrs['other_called']=True
+                continue
             if line.startswith('conversion '):
                 m = re.fullmatch(r'conversion (begin|driver|failed|end) tid=(\d{1,10}) source=([0-9a-f]{8})(?: result=(-?\d{1,10}))?\n',line)
                 if not m:
@@ -152,6 +170,7 @@ class Startup:
 
     def finish(self):
         return dict(calls=self.calls, first_present=self.presented, truncated=self.limited,
+                    device_commands=dict(unresolved=self.missing,more_unresolved=self.more_missing,fragment_shading_rate=self.vrs),
                     shader_conversions=dict(created=self.finished,failed=self.failed,
                         pending_count=len(self.conversions),pending=list(self.conversions.values())[-8:]),
                     incomplete_count=len(self.pending), incomplete=list(self.pending.values())[-8:],
