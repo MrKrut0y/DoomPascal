@@ -83,6 +83,7 @@ static void record(const char *fmt,...) {
 #include "rtstats.hpp"
 #include "amd.hpp"
 #include "graphics_trace.hpp"
+#include "rx_target.hpp"
 #endif
 static void chain(const void *ptr) {
     auto n=(const VkBaseInStructure*)ptr;
@@ -363,6 +364,9 @@ void trace_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2* info,VkQueue* 
     vkGetDeviceQueue2(d,info,q);
 }
 void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
+#ifdef AMD_RASTER
+    rx_target::forget(d);
+#endif
     gpustats::release(d,VK_NULL_HANDLE);
     if(queues::usesMarker(queues::mode()))return DirectQueues::release(d,a);
     vkDestroyDevice(d,a);
@@ -533,7 +537,16 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
     }
     record("vkCreateDevice result=%d",r);return r;
 }
+#ifdef AMD_RASTER
+void trace_vkDestroyShaderModule(VkDevice d,VkShaderModule m,const VkAllocationCallbacks* a){
+    if(m)rx_target::forget(d,m);
+    vkDestroyShaderModule(d,m,a);
+}
+#endif
 VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *ci,const VkAllocationCallbacks *a,VkShaderModule *out){
+#ifdef AMD_RASTER
+    const size_t sourceBytes=ci->codeSize;
+#endif
     auto original=ci->pCode;
     auto tag=gpustats::enabled()?gpustats::identity(ci):0;
 #if defined(REPLAY) || defined(LIVE)
@@ -599,6 +612,7 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
 #endif
     auto r=vkCreateShaderModule(d,ci,a,out);
 #ifdef AMD_RASTER
+    if(r==VK_SUCCESS && capture() && original==ci->pCode)rx_target::remember(d,*out,sourceHash,sourceBytes);
     if(track)record("conversion end tid=%lu source=%08x result=%d",GetCurrentThreadId(),sourceHash,int(r));
     record("shader result=%d module=%p device=%p source=%08x final=%08x converted=%u",
            r,r==VK_SUCCESS?(void*)*out:nullptr,(void*)d,sourceHash,finalHash,unsigned(original!=ci->pCode));
@@ -682,8 +696,7 @@ VkResult trace_vkCreateGraphicsPipelines(VkDevice d,VkPipelineCache c,uint32_t n
             record("gfx wait id=%llu tid=%lu",call.id,call.tid);
             gate.lock();
         }
-        call.enter();
-        r=call.finish(vkCreateGraphicsPipelines(d,c,n,i,a,o));
+        r=call.finish(rx_target::create(call,d,c,n,i,a,o));
     }
 #else
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;
@@ -739,6 +752,9 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     WRAP(vkEnumerateDeviceExtensionProperties);WRAP(vkGetPhysicalDeviceFeatures);
     WRAP(vkGetPhysicalDeviceProperties);WRAP(vkGetPhysicalDeviceProperties2);
     WRAP(vkGetPhysicalDeviceFormatProperties2);WRAP(vkGetPhysicalDeviceFeatures2);
+#ifdef AMD_RASTER
+    WRAP(vkDestroyShaderModule);WRAP(vkDestroyDevice);
+#endif
     WRAP(vkCreateDevice);WRAP(vkCreateShaderModule);WRAP(vkCreateGraphicsPipelines);
     WRAP(vkCreateComputePipelines);WRAP(vkCreateRayTracingPipelinesKHR);
     WRAP(vkQueuePresentKHR);WRAP(vkCreateSwapchainKHR);

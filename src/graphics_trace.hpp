@@ -18,10 +18,10 @@ inline bool affected(const VkPhysicalDeviceProperties& props){
 inline void configure(VkDevice d,const VkPhysicalDeviceProperties& props){
     if(auto p=rtstats::counters()){
         InterlockedExchange64(p+rtstats::labOffset+rtstats::selectedPCI,props.deviceID);
-        InterlockedExchange64(p+rtstats::labOffset+rtstats::serialActive,rtstats::labMode()>=3);
+        InterlockedExchange64(p+rtstats::labOffset+rtstats::serialActive,rtstats::labMode()==4);
     }
     // The production proxy checks RX 5000 eligibility before configuring this device.
-    if(rtstats::labMode()<3)return;
+    if(rtstats::labMode()!=4)return;
     serialDevice.store(d);
     record("gfx-mode serial=1 pci=%04x",props.deviceID);
 }

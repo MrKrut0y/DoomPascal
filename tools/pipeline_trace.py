@@ -12,6 +12,7 @@ def summary(lines):
     # Resolve module IDs as each stage is read. Vulkan can reuse them later.
     modules, active = {}, {}
     recent = deque(maxlen=3)
+    targets = deque(maxlen=16)
     errors = deque(maxlen=3)
     counts = dict(started=0, returned=0, successful=0, failed=0, rejected=0,
                   other_results=0)
@@ -66,6 +67,14 @@ def summary(lines):
                     elif re.fullmatch('[a-f0-9]{8}', row['inline']):
                         stage['inline'] = row['inline']
                     items[index]['stages'].append(stage)
+            elif event == 'target':
+                action = row['action']
+                if action not in ('different_state','preparing_fragment','original_after_failure','discard','no_opt','control'):
+                    raise ValueError
+                if 'target_action' not in entry:
+                    targets.append(entry)
+                entry['target_action'] = action
+                entry['phase'] = 'fragment_setup' if action == 'preparing_fragment' else 'proxy'
             elif event == 'wait':
                 entry['phase'] = 'waiting'
             elif event == 'driver':
@@ -93,7 +102,7 @@ def summary(lines):
                 incomplete_count=len(pending), incomplete=pending,
                 in_driver=[x['id'] for x in pending if x['phase']=='driver'],
                 waiting=[x['id'] for x in pending if x['phase']=='waiting'],
-                recent=list(recent), last_nonzero=list(errors), malformed_lines=malformed)
+                target_calls=list(targets), recent=list(recent), last_nonzero=list(errors), malformed_lines=malformed)
 
 
 class Startup:

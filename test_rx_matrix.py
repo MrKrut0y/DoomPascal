@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
             with rtstats.session(queue,mode=mode) as stats:
                 subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
                 x=stats.lab()
-                assert x['device_id']==pci and x['serial']==(mode>=3)
+                assert x['device_id']==pci and x['serial']==(mode==4)
                 assert x['game_proxy_seen'] and not x['flags']['older_gpu']
                 s={}
                 g=pipeline_trace.report(*stats.graphics_log(),s)

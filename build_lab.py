@@ -13,6 +13,8 @@ defs=['-D'+d+'=1' for d in ['AMD_RASTER','NATIVE_OFF','LAUNCHER_TEST','CAPTURE',
 lib=core/'off-native.dll'
 if '--build' in sys.argv or '--probe' in sys.argv:
     probe='--probe' in sys.argv
+    import build_fragment
+    build_fragment.generate(b,core/'spvtools')
     dst=b/'test-only.dll' if probe else lib
     run(*flags,*defs,*(['-DRX_LAB_LOCAL_PROBE=1'] if probe else []),'-shared','src/proxy.cpp',b/'amd.def',b/'libreal.a','-o',dst)
     pe=pefile.PE(str(dst))
@@ -32,7 +34,7 @@ if '--package' in sys.argv:
     run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console','--name','DoomPascal-RX5000',*args,
         '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/launcher.py')
 if '--zip' in sys.argv:
-    zipname='DoomPascal-RX5000-AMD-Lab-1.zip'
+    zipname='DoomPascal-RX5000-AMD-Lab-2.zip'
     with zipfile.ZipFile(zipname,'w',zipfile.ZIP_DEFLATED) as z:
         z.write('dist/DoomPascal-RX5000.exe','DoomPascal-RX5000.exe')
         for n in [Path('README.md'),Path('README.ru.md'),*sorted(Path('licenses').glob('*.txt'))]:z.write(n,n.as_posix())

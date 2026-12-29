@@ -40,6 +40,8 @@ for mode in selected:
     assert mode in modes+['replay','live','portable']
     extra=[]
     if mode=='portable':
+        import build_fragment
+        build_fragment.generate(out,out/'spvtools')
         extra=['-DLIVE=1','-DPORTABLE=1','-s']
         run('g++',*flags,'-s','tools/vkcheck.cpp','-o',out/'vkcheck.exe')
         run('g++',*flags,'tests/compat.cpp','-o',out/'compat-test.exe')
@@ -60,7 +62,7 @@ for mode in selected:
             if sym.name.decode() not in native:assert sym.forwarder==b'vulkan-1_real.'+sym.name
         # Dedicated RT Off proxy. The pinned game imports only Vulkan 1.3 loader symbols.
         subset={n:allvk[n] for n in Path('tools/vk13.txt').read_text().splitlines()}
-        amd_wrapped=wrapped | set('vkCmdBindDescriptorSets vkCmdPushConstants vkCreatePipelineLayout vkCreateDescriptorSetLayout vkCreateDescriptorPool vkUpdateDescriptorSets vkCreateBuffer vkCmdPipelineBarrier2 vkCmdPipelineBarrier vkCmdWriteTimestamp vkCmdWriteTimestamp2 vkCreateQueryPool vkDestroyQueryPool vkGetQueryPoolResults vkCmdCopyQueryPoolResults'.split())
+        amd_wrapped=wrapped | set('vkDestroyShaderModule vkCmdBindDescriptorSets vkCmdPushConstants vkCreatePipelineLayout vkCreateDescriptorSetLayout vkCreateDescriptorPool vkUpdateDescriptorSets vkCreateBuffer vkCmdPipelineBarrier2 vkCmdPipelineBarrier vkCmdWriteTimestamp vkCmdWriteTimestamp2 vkCreateQueryPool vkDestroyQueryPool vkGetQueryPoolResults vkCmdCopyQueryPoolResults'.split())
         import startup_registry
         startup_registry.generate(headers.parent/'registry/vk.xml',out/'startup.inc',amd_wrapped)
         assert (amd_wrapped | startup_registry.COMMANDS)<=subset.keys()

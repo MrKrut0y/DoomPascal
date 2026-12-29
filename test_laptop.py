@@ -37,7 +37,23 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     code=(root/'tests/graphics_probe.cpp').read_text().replace('L"amd.dll"','L"vulkan-1.dll"')
     code=code.replace('VkDevice d{};', '''VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     v12.shaderFloat16=VK_TRUE; dc.pNext=&v12;
+    VkPhysicalDeviceDynamicRenderingFeatures dr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES};
+    dr.dynamicRendering=VK_TRUE; v12.pNext=&dr;
     VkDevice d{};''').replace('puts("PASS:', 'Sleep(2100); puts("PASS:')
+    code=code.replace('std::atomic<unsigned> ready{};', '''VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    ri.colorAttachmentCount=1;ri.pColorAttachmentFormats=&color.format;
+    ci.pNext=&ri;ci.renderPass=VK_NULL_HANDLE;
+    rs.frontFace=VK_FRONT_FACE_CLOCKWISE;
+    std::atomic<unsigned> ready{};''')
+    code=code.replace('assert(create(d,VK_NULL_HANDLE,2,batch,nullptr,pipelines)==VK_SUCCESS);','''
+            for(unsigned k=0;k<2;k++){
+                assert(create(d,VK_NULL_HANDLE,1,&batch[k],nullptr,pipelines+k)==VK_SUCCESS);
+                assert(!batch[k].flags && batch[k].pStages==stages);
+            }
+            VkPipeline more[2]{};
+            assert(create(d,VK_NULL_HANDLE,2,batch,nullptr,more)==VK_SUCCESS);
+            for(auto m:more)vkDestroyPipeline(d,m,nullptr);
+            ''').replace('16 graphics pipelines, 8 calls','32 graphics pipelines, 24 calls')
     f=base/'probe.cpp'
     f.write_text(code)
     subprocess.run(['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include',f,'-o',game/p.installations.EXE],check=True)
@@ -71,10 +87,16 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert report['direct_exit']=='0x00000000' and report['profile']['attached']==1
                 assert x['device_id']=='15e7' and x['game_proxy_seen'] and all(x['flags'].values())
                 assert x['mode']==mode and x['fp16_modules']==2
-                assert g['successful']==8 and not g['incomplete_count'] and g['startup_serial']==(mode>=3)
-                assert report['processed']==(2 if mode%2 else 0) and not report['errors']
-                if mode==3:assert report['memory_hits']==2
-                assert all(stage['converted']==bool(mode%2) for entry in g['recent'] for item in entry['items'] for stage in item['stages'])
+                assert g['successful']==24 and not g['incomplete_count'] and g['startup_serial']==(mode==4)
+                assert report['processed']==0 and not report['errors'] and not g['malformed_lines']
+                target=x['target']
+                assert target['pair_seen']==16 and target['eligible']==target['entered']==target['returned']==8
+                assert target['applied']==(8 if mode<=2 else 0)
+                assert not target['nonzero'] and not target['fragment_failures']
+                from collections import Counter
+                assert Counter(c['target_action'] for c in g['target_calls'])=={'different_state':8,target['requested']:8}
+                assert all(c['result']==0 for c in g['target_calls'])
+                assert all(not stage['converted'] for entry in g['recent'] for item in entry['items'] for stage in item['stages'])
                 print('PASS MODE',mode,x['precision'],'serial',x['serial'],'converted',report['processed'],'cache',report['memory_hits'],'restored',flush=True)
             assert len(list((p.HOME/'evidence').glob('RX5000-*.json')))==4
     finally:os.chdir(root)

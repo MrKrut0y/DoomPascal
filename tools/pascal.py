@@ -178,16 +178,20 @@ def cleanup():
 REPORT_PATH=None
 def save_lab(report,stats):
     global REPORT_PATH
-    report.update(lab='RX 5000 AMD Lab 1',experiment=stats.lab())
+    report.update(lab='RX 5000 AMD Lab 2',experiment=stats.lab())
     if 'profile' not in report:report['profile']=stats.finish()
     if report.get('phase')!='waiting':
         x=report['experiment']
         report['activation']=('game_proxy_not_observed' if not x['game_proxy_seen'] else
                               'no_launch_flag' if not x['flags']['older_gpu'] and report.get('launch')!='xbox' else
                               'device_created' if x['device_id'] else 'device_not_confirmed')
+    if report.get('phase') in ('finished','interrupted') and (not report['profile'].get('present') or
+            report.get('direct_exit','0x00000000')!='0x00000000'):
+        import fault_event
+        report['windows_fault']=fault_event.lookup(stats.graphics_log()[0],getattr(stats,'started_at',time.time()))
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
-        name='RX5000-Lab1-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        name='RX5000-Lab2-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
         base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
         REPORT_PATH=base/name
     try:atomic(REPORT_PATH,payload)
@@ -209,9 +213,10 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,me
         try:
             with rtstats.session(tr.queue,mode=lab_mode) as stats:
                 stats.method=method
+                stats.started_at=time.time()
                 try:
                     save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
-                    print('AMD Lab 1 | '+str(REPORT_PATH),flush=True)
+                    print('AMD Lab 2 | '+str(REPORT_PATH),flush=True)
                     return pump(launch,notify,hits,loaded,setup,stats)
                 except Exception:
                     if not getattr(stats,'lab_finished',False):
@@ -339,7 +344,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         report['direct_exit']='0x%08X'%(child.returncode&0xffffffff)
                     save_lab(report,stats)
                     stats.lab_finished=True
-                    print('\nAMD Lab 1 | '+str(REPORT_PATH),flush=True)
+                    print('\nAMD Lab 2 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
@@ -469,7 +474,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         if profile=='native_rt':notify('native',baseline)
         else:
             if profile in ('rt_off','rt_off_native'):notify('off')
-            prepare('rt_off' if lab_mode%2 else 'rt_off_native')
+            prepare('rt_off_native')
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
             try:
