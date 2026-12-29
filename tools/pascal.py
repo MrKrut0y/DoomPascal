@@ -272,9 +272,9 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-lab5-off.json' if tr.raster else 'last-session-lab5.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-lab6-off.json' if tr.raster else 'last-session-lab6.json'),payload)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-session-lab5-off.json'))
+                        notify('no_frame',str(HOME/'evidence'/'last-session-lab6-off.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
@@ -316,8 +316,8 @@ def native_session(launch,notify,baseline):
                 report=dict(version=gpucheck.VERSION,mode=name,profile=summary,
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
-                atomic(HOME/'evidence'/('lab5-'+name+'.json'),data)
-                atomic(HOME/'evidence/last-session-lab5.json',data)
+                atomic(HOME/'evidence'/('lab6-'+name+'.json'),data)
+                atomic(HOME/'evidence/last-session-lab6.json',data)
                 notify('rt_done',summary,baseline)
                 return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:

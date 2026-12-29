@@ -37,6 +37,16 @@ int main(){
         assert(_mm_getcsr()==0x9fe0);
         if(!fast)muladd<uint32_t>(op,got,a,b,csr);
         used+=fast;
+        for(unsigned code:{0x98u,0xa8u}){
+            Vec check=code==0x98?a:b;
+            Vec original=check;
+            unsigned flags2=base;
+            bool ok=packed_add(code,check,code==0x98?d:a,code==0x98?b:d,flags2);
+            assert(_mm_getcsr()==0x9fe0);
+            if(ok){
+                assert(!memcmp(expected.v,check.v,16) && flags==flags2);
+            }else assert(!memcmp(original.v,check.v,16) && flags2==base);
+        }
         if(memcmp(expected.v,got.v,16) || (fast && flags!=csr)){
             std::printf("FAIL t=%u fast=%d flags=%x vs %x\n",t,int(fast),flags,csr);return 1;
         }

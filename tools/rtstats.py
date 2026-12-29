@@ -16,7 +16,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<274Q")
+CPU=struct.Struct("<276Q")
 
 def fma_name(slot):
     opcode, variant=divmod(slot,8)
@@ -68,7 +68,7 @@ class Session:
                   hit_samples=hot,mean_hit_lookup_us=micro(hot_ticks,hot),
                   miss_samples=max(0,sampled-hot),
                   mean_miss_lookup_us=micro(max(0,look-hot_ticks),max(0,sampled-hot)))
-        forms=sorted(((fma_name(i),v) for i,v in enumerate(result[34:]) if v),
+        forms=sorted(((fma_name(i),v) for i,v in enumerate(result[34:274]) if v),
                      key=lambda row:-row[1])
         samples=[]
         for i in range(8,20,3):
@@ -85,8 +85,9 @@ class Session:
                     handler_samples=sampled,mean_sampled_handler_us=mean,
                     mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
                     samples_over_100us=slow,decode_cache=fast,
-                    sampled_packed_fma=packed,sampled_fma_after_register_gap=gaps,
-                    sampled_fma_total=sum(result[34:]),
+                    sampled_packed_fma=packed,sampled_fma_after_register_gap=gaps-result[275],
+                    sampled_fma_after_memory_gap=result[275],avoided_avx2_exceptions=result[274],
+                    sampled_fma_total=sum(result[34:274]),
                     top_sampled_fma_forms=dict(forms[:10]))
 
     def save_cpu(self,queue,final=False):
@@ -106,21 +107,21 @@ class Session:
         self.history=self.history[-60:]
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
                       recent_samples=self.history,slow_present_windows=self.slow)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-5.json'
+        dest=queue.parent.parent/'evidence'/'cpu-lab-6.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 5 report could not be saved.',flush=True)
+            if final:print('CPU Lab 6 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 5',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 6',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
-                  report['missing_context_or_operand'],'| saved:',report['avoided_fma_exceptions'],
+                  report['missing_context_or_operand'],'| saved:',report['avoided_fma_exceptions']+report['avoided_avx2_exceptions'],
                   '| cache hits:',report['decode_cache']['hits'],flush=True)
         if final:print(dest.absolute(),flush=True)
 

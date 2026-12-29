@@ -34,4 +34,14 @@ inline bool packed231(Vec& dst,const Vec& a,const Vec& b,uint32_t& csr) noexcept
     csr|=flags;
     return true;
 }
+// Reorder only the packed finite-data fast path. The reference receives
+// the original operands on every fallback, including NaN propagation.
+inline bool packed_add(unsigned code,Vec& dst,const Vec& a,const Vec& b,uint32_t& csr) noexcept {
+    if(code==0xb8)return packed231(dst,a,b,csr);
+    if(code!=0xa8 && code!=0x98)return false;
+    Vec addend=code==0xa8?b:a;
+    if(!packed231(addend,dst,code==0xa8?a:b,csr))return false;
+    dst=addend;
+    return true;
+}
 }

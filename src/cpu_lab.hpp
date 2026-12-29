@@ -1,5 +1,5 @@
 #pragma once
-// CPU Lab 5. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 6. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
@@ -11,7 +11,7 @@
 namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
-    peak_ticks, slow_samples, packed_samples, gap_samples, form_base, field_count=form_base+240 };
+    peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples, field_count };
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline LONG64 stamp() noexcept {
@@ -21,7 +21,7 @@ inline LONG64 stamp() noexcept {
 }
 struct Sample {
     LONG64 reads=0,math=0;
-    unsigned count=0,packed=0,gaps=0;
+    unsigned count=0,packed=0,gaps=0,memory_gaps=0;
     unsigned char forms[16];
     void record(const Op& o) noexcept {
         // 3 operand orders, 10 opcodes, float/double, register/memory, XMM/YMM.
@@ -80,7 +80,7 @@ inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* ch
             // Preserve caller rounding mode, DAZ and FTZ. Decline unmasked FP traps.
             if((csr&0x1f80)!=0x1f80)return false;
             auto before=sample?stamp():0;
-            if(o.code==0xb8 && o.width==16 && !o.wide && packed231(out,a,b,csr)){
+            if(o.width==16 && !o.wide && packed_add(o.code,out,a,b,csr)){
                 if(sample)++sample->packed;
             }else if(o.wide)muladd<uint64_t>(o,out,a,b,csr);
             else muladd<uint32_t>(o,out,a,b,csr);
@@ -125,19 +125,37 @@ inline State detect() noexcept {
 inline volatile LONG64* counters=nullptr;
 inline HMODULE image=nullptr;
 inline PVOID registration=nullptr;
-// Group only FMA3 on processors that lack it. Look ahead across a small
-// register-only gap only when the following register FMA is fully decoded.
+// Group only instructions needed by the current fallback. No writes to code.
+inline bool may_group(const CONTEXT& c) noexcept {
+    return !(c.EFlags&0x100) && !((c.ContextFlags&CONTEXT_DEBUG_REGISTERS)==CONTEXT_DEBUG_REGISTERS && (c.Dr7&255));
+}
+inline unsigned adjacent_integer(CONTEXT& c,size_t available,ChainState& chain,unsigned& comparisons) noexcept {
+    if(!chain.high || !may_group(c))return 0;
+    unsigned total=0;
+    while(total<7 && available>=4){
+        const auto p=reinterpret_cast<const unsigned char*>(c.Rip);
+        Op next{};
+        if(!decode(p,available>15?15:unsigned(available),next) || next.kind!=Kind::integer ||
+           next.width!=32 || next.memory || next.map!=1 || next.wide ||
+           (next.code!=0x76 && next.code!=0xeb && next.code!=0xef && next.code!=0xd7))break;
+        if(!apply(c,next,nullptr,&chain))break;
+        comparisons+=next.code==0x76;
+        available-=next.size;
+        ++total;
+        if(next.code==0xd7)break;
+    }
+    return total;
+}
 inline bool batch_fma=false;
 inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
                          ChainState* chain=nullptr) noexcept {
-    if(!batch_fma || (c.EFlags&0x100) ||
-       ((c.ContextFlags&CONTEXT_DEBUG_REGISTERS)==CONTEXT_DEBUG_REGISTERS && (c.Dr7&255)))return 0;
+    if(!batch_fma || !may_group(c))return 0;
     unsigned extra=0;
     while(extra<15 && available>=5){
         auto p=reinterpret_cast<const unsigned char*>(c.Rip);
-        GapOp gap[2];
+        GapOp gap[3];
         unsigned n=0,skip=0;
-        while(n<2 && chain && chain->high && available-skip>=9 &&
+        while(n<3 && chain && chain->high && available-skip>=9 &&
               decode_gap(p+skip,available-skip,gap[n])){
             skip+=gap[n++].size;
         }
@@ -147,11 +165,19 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
            p[3]<0x96 || p[3]>0xbf || (p[3]&15)<6)break;
         Op next{};
         size_t left=available-skip;
-        if(!decode(p,left>15?15:unsigned(left),next) || next.kind!=Kind::fma ||
-           (n && next.memory))break;
-        for(unsigned i=0;i<n;++i)run_gap(c,chain->high,gap[i]);
+        if(!decode(p,left>15?15:unsigned(left),next) || next.kind!=Kind::fma)break;
+        bool memory=next.memory;
+        // Commit in program order. A failed load leaves RIP at the exact
+        // unexecuted instruction, with prior registers already committed.
+        for(unsigned i=0;i<n;++i){
+            memory|=gap[i].operand.memory;
+            if(!run_gap(c,chain->high,gap[i]))return extra;
+        }
         if(!apply(c,next,sample,chain))break;
-        if(sample && n)++sample->gaps;
+        if(sample && n){
+            ++sample->gaps;
+            if(memory)++sample->memory_gaps;
+        }
         ++extra;
         available=left-next.size;
     }
@@ -216,6 +242,15 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
         op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
     const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample,&chain) : 0;
+    if(op.kind==Kind::integer && op.width==32 && op.map==1){
+        unsigned comparisons=0;
+        auto more=adjacent_integer(c,left-op.size,chain,comparisons);
+        if(more){
+            if(comparisons)InterlockedExchangeAdd64(counters+handled,comparisons);
+            if(more>comparisons)InterlockedExchangeAdd64(counters+vectors,more-comparisons);
+            InterlockedExchangeAdd64(counters+avx_grouped,more);
+        }
+    }
     if(extra)InterlockedExchangeAdd64(counters+batched,extra);
     InterlockedExchangeAdd64(counters+category,1+extra);
     if(hit)InterlockedIncrement64(counters+cache_hits);
@@ -233,6 +268,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
             }
             if(details.packed)InterlockedExchangeAdd64(counters+packed_samples,details.packed);
             if(details.gaps)InterlockedExchangeAdd64(counters+gap_samples,details.gaps);
+            if(details.memory_gaps)InterlockedExchangeAdd64(counters+memory_gap_samples,details.memory_gaps);
             auto maximum=InterlockedCompareExchange64(counters+peak_ticks,0,0);
             while(maximum<elapsed){
                 auto prior=InterlockedCompareExchange64(counters+peak_ticks,elapsed,maximum);

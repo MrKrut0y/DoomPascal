@@ -12,7 +12,22 @@ using TestVec=std::array<uint32_t,8>;
 // On AVX-only hardware the test executes the real AVX2 instruction and faults there.
 extern "C" char marker,comparison,fmarker,fcompare[];
 extern "C" char chain_marker,chain_first[],chain_end[];
-extern "C" char mix_marker,mix_first[];
+extern "C" char mix_marker,mix_first[],load_marker,load_first[],bit_marker,bit_first[];
+extern "C" void run_load(const TestVec*,TestVec*,int);
+extern "C" void run_bit(const TestVec*,TestVec*,int);
+asm(".text\n.p2align 7\nrun_load:\n"
+    "vmovdqu (%rcx),%ymm3\nvmovdqu 32(%rcx),%ymm4\n"
+    "test %r8d,%r8d\njz load_first\nload_marker: ud2\n"
+    "load_first: vfmadd231ps %xmm4,%xmm4,%xmm3\n"
+    "vbroadcastss 64(%rcx),%xmm1\nvmulps %xmm3,%xmm1,%xmm1\n"
+    "vfmadd213ps (%rcx),%xmm4,%xmm1\n"
+    "vmovdqu %ymm1,(%rdx)\nvzeroupper\nret\n"
+    ".p2align 7\nrun_bit:\n"
+    "vmovdqu (%rcx),%ymm3\nvmovdqu 32(%rcx),%ymm4\n"
+    "test %r8d,%r8d\njz bit_first\nbit_marker: ud2\n"
+    "bit_first: vpcmpeqd %ymm4,%ymm3,%ymm2\n"
+    "vpxor %ymm3,%ymm2,%ymm2\nvpor %ymm4,%ymm2,%ymm2\n"
+    "vmovdqu %ymm2,(%rdx)\nvzeroupper\nret\n");
 extern "C" void run_mix(const TestVec*,TestVec*,int);
 asm(".text\nrun_mix:\n"
     "vmovdqu (%rcx),%ymm3\nvmovdqu 32(%rcx),%ymm4\nvmovdqu 64(%rcx),%ymm2\n"
@@ -50,9 +65,9 @@ asm(".text\nrun_compare:\n"
 static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
     auto addr=p->ExceptionRecord->ExceptionAddress;
     if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
-       (addr!=&marker && addr!=&fmarker && addr!=&chain_marker && addr!=&mix_marker))return EXCEPTION_CONTINUE_SEARCH;
+       (addr!=&marker && addr!=&fmarker && addr!=&chain_marker && addr!=&mix_marker && addr!=&load_marker && addr!=&bit_marker))return EXCEPTION_CONTINUE_SEARCH;
     auto record=*p->ExceptionRecord;
-    record.ExceptionAddress=addr==&marker?&comparison:addr==&chain_marker?chain_first:addr==&mix_marker?mix_first:fcompare;
+    record.ExceptionAddress=addr==&load_marker?load_first:addr==&bit_marker?bit_first:addr==&marker?&comparison:addr==&chain_marker?chain_first:addr==&mix_marker?mix_first:fcompare;
     EXCEPTION_POINTERS test{&record,p->ContextRecord};
     test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(record.ExceptionAddress);
     LONG result=cpu_lab::on_fault(&test);
@@ -162,7 +177,7 @@ int main(){
         if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
     if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
-    static_assert(field_count==274);
+    static_assert(field_count==276);
     if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
        !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples]){
         std::puts("FAIL instruction cache or timing coverage");return 9;
@@ -182,6 +197,19 @@ int main(){
        !stats[packed_samples] || !stats[gap_samples] || stats[unknown] || stats[bad_context]){
         std::puts("FAIL packed FMA / mixed chain coverage");return 11;
     }
+    auto calls0=stats[exceptions],fma0=stats[batched],avx0=stats[avx_grouped];
+    for(int j=0;j<8;++j){
+        data[0][j]=0x3f800000;data[1][j]=0x40000000;data[2][j]=0x40400000;
+    }
+    for(int t=0;t<4096;++t){
+        run_load(data,&output,hf);
+        for(int j=0;j<8;++j)if(output[j]!=(j<4?0x41f80000u:0u))return 12; // (1+2*2)*3*2+1
+        run_bit(data,&output,hw);
+        for(int j=0;j<8;++j)if(output[j]!=0x7f800000u)return 13;
+    }
+    if(stats[exceptions]-calls0!=8192 || stats[batched]-fma0!=4096 ||
+       stats[avx_grouped]-avx0!=8192 || !stats[memory_gap_samples] ||
+       stats[unknown] || stats[bad_context])return 14;
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
@@ -193,5 +221,6 @@ int main(){
         stats[cache_hits],stats[exceptions],us*stats[hot_lookup_ticks]/stats[hot_samples]);
     std::printf("PASS VFMADD231PS: 4096 mixed chains, %.3f us/op, sampled fast=%lld grouped across gaps=%lld\n",
         operation_us,stats[packed_samples],stats[gap_samples]);
+    std::puts("PASS mixed memory FMA3 and AVX2: 20480 instructions, 8192 exceptions, 12288 avoided");
     return 0;
 }

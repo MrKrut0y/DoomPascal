@@ -35,11 +35,18 @@ for gap in ('vmovaps xmm2,xmm3','vmovups xmm4,xmm3','vmovdqa xmm4,xmm3',
             'vpermilps xmm3,xmm2,27','vxorps xmm2,xmm2,xmm4',
             'vmovaps xmm4,xmm3; vshufps xmm3,xmm4,xmm2,87'):
     add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
-end_gaps=len(cases)
-for gap in ('nop','vaddps xmm2,xmm3,xmm4','vmovaps xmm3,xmm2; vmovaps xmm4,xmm3; vmovaps xmm2,xmm3',
-            'vmovups xmm4,[rcx]','vxorps ymm2,ymm3,ymm4','vmovaps xmm3,xmm2; nop'):
-    add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
+for gap in ('vmulps xmm2,xmm3,xmm4','vaddps xmm2,xmm3,xmm4','vsubps xmm2,xmm3,xmm4',
+            'vmovups xmm4,[rcx]', 'vbroadcastss xmm2,[rcx+rax*4+12]',
+            'vmovdqu xmm2,[rcx+32]; vandps xmm3,xmm3,xmm4; vorps xmm2,xmm2,xmm4',
+            'vmovaps xmm3,xmm2; vmovaps xmm4,xmm3; vmovaps xmm2,xmm3',
+            'vpermilps xmm2,[rcx+20],27', 'vmulps xmm4,xmm2,[rcx+12]'):
+    add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd213ps xmm3,xmm4,[rcx+8]')
 add('vfmadd231ps xmm3,xmm4,xmm2; vmovaps xmm3,xmm2; vfmadd231ps xmm3,xmm4,[rcx]')
+end_gaps=len(cases)
+for gap in ('nop','vxorps ymm2,ymm3,ymm4','vmovaps xmm3,xmm2; nop',
+            'vmovaps xmm4,xmm3; vmovaps xmm2,xmm3; vmovaps xmm4,xmm2; vmovaps xmm2,xmm3'):
+    add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
+add('vpcmpeqd ymm3,ymm4,ymm2; vpxor ymm4,ymm4,ymm3; vpor ymm2,ymm3,ymm2; vpmovmskb r10d,ymm2')
 body=r'''
 #define WIN32_LEAN_AND_MEAN
 #include "../src/cpu_lab.hpp"

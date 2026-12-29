@@ -51,6 +51,31 @@ inline bool classify_integer(Op& o,bool& imm){
     }
     return false;
 }
+inline bool address_tail(const unsigned char* p,unsigned size,Op& op,unsigned ext,unsigned mod,unsigned rm,unsigned b,unsigned x,bool immediate) noexcept {
+    unsigned n=4+ext;
+    if(op.memory){
+        if(rm==4){
+            if(n>=size)return false;
+            unsigned sib=p[n++];
+            op.scale=sib>>6;
+            unsigned idx=((sib>>3)&7)|x;
+            if(op.kind==Kind::gather && (idx==op.dst || idx==op.lhs))return false;
+            if(idx!=4 || op.kind==Kind::gather)op.index=int(idx);
+            rm=sib&7;
+            if(mod||rm!=5)op.base=int(rm|b);
+        }else op.base=(!mod && rm==5)?16:int(rm|b);
+        if(mod==1){
+            if(n>=size)return false;
+            op.disp=int8_t(p[n++]);
+        }else if(mod==2 || (!mod && rm==5)){
+            if(n+4>size)return false;
+            std::memcpy(&op.disp,p+n,4);n+=4;
+        }
+    }
+    if(immediate){if(n>=size)return false;op.imm=p[n++];}
+    op.size=n;
+    return true;
+}
 inline bool decode(const unsigned char* p,unsigned size,Op& op) noexcept {
     op={};
     if(size<4)return false;
@@ -86,29 +111,7 @@ inline bool decode(const unsigned char* p,unsigned size,Op& op) noexcept {
             op.bytes=op.wide?8:4;
         }
     }else if(!classify_integer(op,immediate))return false;
-    unsigned n=4+ext;
-    if(op.memory){
-        if(rm==4){
-            if(n>=size)return false;
-            unsigned sib=p[n++];
-            op.scale=sib>>6;
-            unsigned idx=((sib>>3)&7)|x;
-            if(op.kind==Kind::gather && (idx==op.dst || idx==op.lhs))return false;
-            if(idx!=4 || op.kind==Kind::gather)op.index=int(idx);
-            rm=sib&7;
-            if(mod||rm!=5)op.base=int(rm|b);
-        }else op.base=(!mod && rm==5)?16:int(rm|b);
-        if(mod==1){
-            if(n>=size)return false;
-            op.disp=int8_t(p[n++]);
-        }else if(mod==2 || (!mod && rm==5)){
-            if(n+4>size)return false;
-            std::memcpy(&op.disp,p+n,4);n+=4;
-        }
-    }
-    if(immediate){if(n>=size)return false;op.imm=p[n++];}
-    op.size=n;
-    return true;
+    return address_tail(p,size,op,ext,mod,rm,b,x,immediate);
 }
 struct alignas(16) Vec { uint8_t v[32]{};
     template<class T> T get(unsigned lane)const{
