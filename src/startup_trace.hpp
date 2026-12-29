@@ -6,9 +6,9 @@
 namespace startup_trace {
 inline std::atomic<bool> done{false};
 inline std::atomic<unsigned> next{};
-constexpr unsigned limit=16384;
+constexpr unsigned limit=32768;
 inline std::atomic<unsigned> important{};
-constexpr unsigned reserve=8192;
+constexpr unsigned reserve=16384;
 inline bool essential(const char* name){
     // Large image pools can exhaust the normal budget before the first shader.
     for(auto api:{"vkCreateShaderModule","vkCreateGraphicsPipelines","vkCreateComputePipelines",
@@ -21,6 +21,7 @@ inline bool essential(const char* name){
 struct Call {
     unsigned id=0;
     explicit Call(const char* name){
+        rtstats::observeProxy();
         if(done.load(std::memory_order_relaxed) || !capture())return;
         auto seq=next.fetch_add(1,std::memory_order_relaxed)+1;
         if(seq>limit){

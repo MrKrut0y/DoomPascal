@@ -22,21 +22,26 @@ def test(folder):
             for _ in range(200):
                 assert child.poll() is None
                 if pascal.off_snapshot(stats,30,18,2,0,0,0,0):
-                    data=json.loads(report.read_bytes())
+                    data=json.loads(pascal.REPORT_PATH.read_bytes())
+                    if 'incomplete' not in data['graphics_pipelines']:
+                        time.sleep(.05);continue
                     phases=[call['phase'] for call in data['graphics_pipelines']['incomplete']]
-                    if phases.count('waiting')==4 and phases.count('driver')==1:break
+                    if phases.count('waiting')==15 and phases.count('driver')==1:break
                 time.sleep(.05)
-            else:raise AssertionError('no five-thread snapshot')
+            else:raise AssertionError('no 16-thread snapshot')
+            assert len(data['graphics_pipelines']['in_driver'])==1 and len(data['graphics_pipelines']['waiting'])==15
+            assert len(data['vulkan_startup']['incomplete'])==16
+            print('PASS: 16 pending calls, 1 in driver + 15 waiting',flush=True)
             assert data['phase']=='startup' and data['preloaded']==18
             assert data['graphics_pipelines']['startup_serial']
             assert data['vulkan_startup']['truncated']
-            assert data['vulkan_startup']['calls']['vkCreateGraphicsPipelines']==5
-            assert data['vulkan_startup']['incomplete_count']==5
+            assert data['vulkan_startup']['calls']['vkCreateGraphicsPipelines']==16
+            assert data['vulkan_startup']['incomplete_count']==16
             (folder/'resume').touch()
             assert child.wait(12)==0
             trace={}
             graphics=pipeline_trace.report(*stats.graphics_log(),trace)
-            assert graphics['parallel_resumed'] and graphics['failed']==2 and graphics['successful']==8
+            assert graphics['parallel_resumed'] and graphics['failed']==2 and graphics['successful']==30
             assert not graphics['malformed_lines'] and not trace['malformed_lines']
             assert trace['incomplete_count']==0 and graphics['incomplete_count']==0
         finally:

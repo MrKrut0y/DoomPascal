@@ -32,7 +32,7 @@ void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice,VkPhysicalDeviceFe
 }
 VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice,const VkDeviceCreateInfo* ci,const VkAllocationCallbacks*,VkDevice* d){
     auto v=static_cast<const VkPhysicalDeviceVulkan12Features*>(ci->pNext);
-    assert(v->shaderFloat16 && !v->pNext);
+    assert(bool(v->shaderFloat16)!=rtstats::widenHalf() && !v->pNext);
     assert(ci->enabledExtensionCount==1 && !strcmp(ci->ppEnabledExtensionNames[0],"VK_KHR_swapchain"));
     *d=(VkDevice)2;return VK_SUCCESS;
 }

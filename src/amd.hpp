@@ -123,7 +123,7 @@ struct Device {
             using Unit=std::max_align_t;
             blocks.push_back(std::make_unique<Unit[]>((info.size+sizeof(Unit)-1)/sizeof(Unit)));
             auto p=(VkBaseInStructure*)memcpy(blocks.back().get(),n,info.size);
-            if(!nativeLibrary)maskFloat16(p);
+            if(!nativeLibrary || rtstats::widenHalf())maskFloat16(p);
             *tail=p;tail=&p->pNext;
         }
         *tail=nullptr;

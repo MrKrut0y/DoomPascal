@@ -66,13 +66,15 @@ def promote(lines,raygen_only=True):
         if key in types:alias[i]=types[key]
         else:types[key]=i
     out=[];copies=0;stores=0
-    uint,=[i for i,v in defs.items() if v==['OpTypeInt','32','0']]
-    glsl=next(i for i,v in defs.items() if v==['OpExtInstImport','"GLSL.std.450"'])
+    # Pure floating point modules may declare neither unsigned integers nor GLSL helpers.
+    uint=next((i for i,v in defs.items() if v==['OpTypeInt','32','0']),None)
+    glsl=next((i for i,v in defs.items() if v==['OpExtInstImport','"GLSL.std.450"']),None)
     vec2=next((i for i,v in defs.items() if v==['OpTypeVector',f,'2']),None)
     # A whole-struct load containing storage-only halves is invalid without
     # arithmetic Float16. Read each field using its original buffer layout.
     extra={};split={};omit=set()
     def declare(key,op):
+        if op.startswith('OpConstant None '):raise ValueError('missing index type')
         if key not in extra:extra[key]=f'{key} = {op}'
         return key
     def storage_pointer(a):
@@ -180,6 +182,7 @@ def promote(lines,raygen_only=True):
                 if alias.get(src,src)!=alias.get(dst,dst):raise ValueError('unexpected conversion')
                 s[2]='OpCopyObject';copies+=1
         if len(s)>4 and s[2]=='OpBitcast' and (s[3] in half or defs[s[4]][1] in half):
+            if not uint or not glsl:raise ValueError('missing half packing types or GLSL import')
             tmp='%pack'+s[0][1:];src=defs[s[4]][1]
             if s[3] in half and alias[s[3]]==vec2:
                 out.extend([f'{tmp} = OpBitcast {uint} {s[4]}',f'{s[0]} = OpExtInst {vec2} {glsl} UnpackHalf2x16 {tmp}'])

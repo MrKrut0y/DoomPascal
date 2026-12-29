@@ -174,7 +174,31 @@ def cleanup():
             except OSError:
                 continue
 
-def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
+# The launcher holds the installation lock throughout a single lab run.
+REPORT_PATH=None
+def save_lab(report,stats):
+    global REPORT_PATH
+    report.update(lab='RX 5000 AMD Lab 1',experiment=stats.lab())
+    if 'profile' not in report:report['profile']=stats.finish()
+    if report.get('phase')!='waiting':
+        x=report['experiment']
+        report['activation']=('game_proxy_not_observed' if not x['game_proxy_seen'] else
+                              'no_launch_flag' if not x['flags']['older_gpu'] and report.get('launch')!='xbox' else
+                              'device_created' if x['device_id'] else 'device_not_confirmed')
+    payload=json.dumps(report,indent=2).encode()
+    if REPORT_PATH is None:
+        name='RX5000-Lab1-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
+        REPORT_PATH=base/name
+    try:atomic(REPORT_PATH,payload)
+    except OSError:
+        REPORT_PATH=HOME/'evidence'/REPORT_PATH.name
+        atomic(REPORT_PATH,payload)
+    return REPORT_PATH
+
+def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,method='direct'):
+    global REPORT_PATH
+    REPORT_PATH=None
     if not prepared:
         prepare()
     cleanup()
@@ -183,8 +207,21 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
         setup=time.monotonic()-started
         notify('preloaded',loaded,round(setup,2))
         try:
-            with rtstats.session(tr.queue) as stats:
-                return pump(launch,notify,hits,loaded,setup,stats)
+            with rtstats.session(tr.queue,mode=lab_mode) as stats:
+                stats.method=method
+                try:
+                    save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
+                    print('AMD Lab 1 | '+str(REPORT_PATH),flush=True)
+                    return pump(launch,notify,hits,loaded,setup,stats)
+                except Exception:
+                    if not getattr(stats,'lab_finished',False):
+                        try:
+                            startup={}
+                            graphics=pipeline_trace.report(*stats.graphics_log(),startup=startup)
+                            save_lab(dict(version=gpucheck.VERSION,phase='interrupted',launch=method,
+                                profile=stats.finish(),graphics_pipelines=graphics,vulkan_startup=startup),stats)
+                        except OSError:pass
+                    raise
         finally:
             if not busy():
                 cleanup()
@@ -206,16 +243,16 @@ def off_snapshot(stats,elapsed,loaded,warm,total,cached,errors,pending):
     # Read the log while the driver is running. Never finish the session here.
     try:
         pid,tick=stats.graphics_log()
-        if not pid or not tick:return False
         startup={}
         graphics=pipeline_trace.report(pid,tick,startup)
-        if not startup or stats.presents():return False
+        if stats.presents():return False
         report=dict(version=gpucheck.VERSION,phase='startup',session_seconds=round(elapsed,3),
                     shader_pass='rt_off_native' if tr.keep_fp16 else 'rt_off',
                     preloaded=loaded,memory_hits=warm,requests=total,file_hits=cached,
                     errors=errors,processed=warm+total,pending_requests=pending,
                     graphics_pipelines=graphics,vulkan_startup=startup)
-        atomic(HOME/'evidence/last-session-off.json',json.dumps(report,indent=2).encode())
+        report['launch']=getattr(stats,'method','unknown')
+        save_lab(report,stats)
         return True
     except (OSError,ValueError):
         return False
@@ -229,7 +266,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
     last=0
     start=time.monotonic()
     total=cached=errors=0
-    next_snapshot=30
+    next_snapshot=12
     announced=False
     notify('waiting')
     child=launch()
@@ -276,14 +313,14 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     active=False
                 elif running:
                     if tr.raster and now-start>=next_snapshot and not stats.presents():
-                        next_snapshot=now-start+30
+                        next_snapshot=now-start+20
                         if off_snapshot(stats,now-start,loaded,warm,total,cached,errors,len(pending)) and not announced:
-                            notify('snapshot',str(HOME/'evidence/last-session-off.json'))
+                            notify('snapshot',str(REPORT_PATH))
                             announced=True
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
                     active=True
-                elif (active or (tr.raster and stats.graphics_log()[0])) and not pending:
+                elif (active or (tr.raster and (stats.graphics_log()[0] or stats.lab()['game_proxy_seen']))) and not pending:
                     report=dict(version=gpucheck.VERSION,preloaded=loaded,preload_seconds=round(setup,3),
                                 memory_hits=warm,file_hits=cached,requests=total,errors=errors,
                                 processed=warm+total,last_shader_seconds=round(last_change,3),
@@ -297,10 +334,14 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         graphics=pipeline_trace.report(*stats.graphics_log(),startup=startup)
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
-                    payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-060.json'),payload)
+                    report['launch']=stats.method
+                    if child is not None and child.poll() is not None:
+                        report['direct_exit']='0x%08X'%(child.returncode&0xffffffff)
+                    save_lab(report,stats)
+                    stats.lab_finished=True
+                    print('\nAMD Lab 1 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
+                        notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
@@ -352,13 +393,14 @@ def native_session(launch,notify,baseline):
             time.sleep(1)
 
 def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
-        *,selection=None,mode='auto',confirm=None):
+        *,selection=None,mode='auto',confirm=None,lab_mode=1):
+    demand(lab_mode in (1,2,3,4),'Invalid lab mode.')
     demand(not (baseline and off),'Choose one RT mode.')
     # Resolve relative paths before switching to the private shader cache.
     if selection is None and action in ('check','play'):
         selection=locate() if mode=='auto' else installations.find(mode)
     def probe():
-        return gpucheck.check(ROOT,HOME,off=off)
+        return gpucheck.check(ROOT,HOME,off=True,lab=True)
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -395,6 +437,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             demand('steam.exe' in processes(),'Start Steam first.')
         print(('Xbox / Microsoft Store' if package else 'Direct' if direct else 'Steam')+' | '+str(game),flush=True)
         verified,profile,nvidia=probe()
+        demand(profile=='rt_off_native' and not nvidia,'This lab requires a compatible Radeon RX 5000.')
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         flags=launch_flags(no_intro,profile=='native_rt')
         extra={}
@@ -426,7 +469,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         if profile=='native_rt':notify('native',baseline)
         else:
             if profile in ('rt_off','rt_off_native'):notify('off')
-            prepare(profile)
+            prepare('rt_off' if lab_mode%2 else 'rt_off_native')
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
             try:
@@ -445,7 +488,8 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
                 subprocess.Popen([client,*flags],cwd=client.parent)
             with xbox.session() if package else nullcontext():
                 if profile=='native_rt':attached=native_session(launch,notify,baseline)
-                else:attached=serve(launch,notify,prepared=True)
+                else:attached=serve(launch,notify,prepared=True,lab_mode=lab_mode,
+                                    method='xbox' if package else 'direct' if direct else 'steam')
                 if package and not attached:notify('xbox_inactive')
         finally:
             if STATE.exists():

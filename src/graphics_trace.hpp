@@ -16,7 +16,12 @@ inline bool affected(const VkPhysicalDeviceProperties& props){
            std::strstr(props.deviceName,"5700")!=nullptr;
 }
 inline void configure(VkDevice d,const VkPhysicalDeviceProperties& props){
-    if(!affected(props))return;
+    if(auto p=rtstats::counters()){
+        InterlockedExchange64(p+rtstats::labOffset+rtstats::selectedPCI,props.deviceID);
+        InterlockedExchange64(p+rtstats::labOffset+rtstats::serialActive,rtstats::labMode()>=3);
+    }
+    // The production proxy checks RX 5000 eligibility before configuring this device.
+    if(rtstats::labMode()<3)return;
     serialDevice.store(d);
     record("gfx-mode serial=1 pci=%04x",props.deviceID);
 }

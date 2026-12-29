@@ -13,11 +13,13 @@ enum Counter { attached, present, errors, trace, points, indirect, blas, blasUpd
 constexpr unsigned shaderRows=1024,shaderWords=4;
 // Append PID and log creation tick after the existing profiling region.
 constexpr unsigned logWords=2;
+constexpr unsigned labOffset=count+4+shaderRows*shaderWords+logWords;
+enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActive, halfModules, labWords };
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
 struct View {
     volatile LONG64* data=nullptr;
-    View(){
-        if(!capture())return;
+    explicit View(bool observe=false){
+        if(!observe && !capture())return;
         wchar_t root[MAX_PATH]{};
         auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",root,MAX_PATH);
         if(!n || n>=MAX_PATH-64)return;
@@ -36,13 +38,43 @@ struct View {
         }
         HANDLE m=OpenFileMappingW(FILE_MAP_WRITE,FALSE,tag);
         if(!m)return;
-        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(count+4+shaderRows*shaderWords+logWords)*sizeof(LONG64)));
+        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(labOffset+labWords)*sizeof(LONG64)));
         CloseHandle(m);
-        if(data)InterlockedIncrement64(data+attached);
+        if(data && !observe)InterlockedIncrement64(data+attached);
     }
     ~View(){if(data)UnmapViewOfFile(const_cast<LONG64*>(data));}
 };
 inline volatile LONG64* counters(){static View map;return map.data;}
+// No command line, paths or account names are copied to the launcher.
+inline void observeProxy(){
+    static const bool once=[]{
+        if(!launcher() && !processIs(L"DOOMTheDarkAges.exe"))return false;
+        View marker(true);
+        if(!marker.data)return false;
+        auto p=marker.data+labOffset;
+        if(launcher())InterlockedExchange64(p+launcherSeen,1);
+        else {
+            const auto cmd=GetCommandLineW();
+            LONG64 flags=0;
+            unsigned bit=0;
+            for(auto f:{L"+r_allowRayTracingOnOlderGPUs 1",L"+r_rayTraceOpaqueUseRayQueries 0",
+                       L"+r_irradianceVolume 0",L"+r_raytracedReflections 0",L"+r_skipImageDiscards 1",L"+com_skipIntroVideo 1"}){
+                if(wcsstr(cmd,f))flags|=1LL<<bit;
+                ++bit;
+            }
+            InterlockedExchange64(p+flagsSeen,flags);
+            InterlockedExchange64(p+gameSeen,1);
+        }
+        return true;
+    }();
+    (void)once;
+}
+inline unsigned labMode(){
+    auto p=counters();
+    const auto n=p?p[labOffset+mode]:0;
+    return (n>=1 && n<=4)?unsigned(n):4u;
+}
+inline bool widenHalf(){return (labMode()&1)!=0;}
 inline bool experiment(){
     auto ptr=counters();
     return ptr && (ptr[count+3]&1)!=0;

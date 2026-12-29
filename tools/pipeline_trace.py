@@ -90,7 +90,9 @@ def summary(lines):
     # Several driver calls may be in flight when a different thread crashes.
     pending = [entry for _, entry in active.values()]
     return dict(**counts, startup_serial=serial, parallel_resumed=resumed,
-                incomplete_count=len(pending), incomplete=pending[-8:],
+                incomplete_count=len(pending), incomplete=pending,
+                in_driver=[x['id'] for x in pending if x['phase']=='driver'],
+                waiting=[x['id'] for x in pending if x['phase']=='waiting'],
                 recent=list(recent), last_nonzero=list(errors), malformed_lines=malformed)
 
 
@@ -132,7 +134,7 @@ class Startup:
             m = re.fullmatch(r'startup begin id=(\d{1,6}) tid=(\d{1,10}) api=(vk[A-Za-z0-9]{1,90})\n',line)
             if m:
                 key,tid,api = int(m[1]),int(m[2]),m[3]
-                if key in self.pending or not 0 < key <= 24576:
+                if key in self.pending or not 0 < key <= 49152:
                     self.malformed += 1
                     continue
                 self.pending[key] = dict(id=key,thread=tid,api=api)
@@ -153,8 +155,8 @@ class Startup:
     def finish(self):
         return dict(calls=self.calls, first_present=self.presented, truncated=self.limited,
                     shader_conversions=dict(created=self.finished,failed=self.failed,
-                        pending_count=len(self.conversions),pending=list(self.conversions.values())[-8:]),
-                    incomplete_count=len(self.pending), incomplete=list(self.pending.values())[-8:],
+                        pending_count=len(self.conversions),pending=list(self.conversions.values())),
+                    incomplete_count=len(self.pending), incomplete=list(self.pending.values()),
                     recent=list(self.recent), last_errors=list(self.errors), malformed_lines=self.malformed)
 
 

@@ -118,7 +118,12 @@ static bool testGPU(VkPhysicalDevice gpu){
     if(capture())return info.queried && info.props.vendorID==0x1002 && !info.pipeline && !info.accel && info.address;
 #endif
 #ifdef NATIVE_OFF
-    return info.nativeOff() || info.rx5000Off();
+    #ifdef RX_LAB_LOCAL_PROBE
+    // Only for the synthetic Vulkan application built in the private test directory.
+    if(info.props.vendorID==0x1002 && info.props.deviceID==0x15e7 &&
+       info.props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && info.raster() && info.fp16)return true;
+#endif
+    return info.rx5000Off();
 #else
     return info.raster() || info.pascalOff();
 #endif
@@ -202,8 +207,11 @@ static bool shader(const uint32_t *words,size_t bytes,uint32_t *code=nullptr){
     record("SPV hash=%08x bytes=%zu stage=%u RayQuery=%u RT=%u Float16=%u Mesh=%u",hash,bytes,stage,rq,rt,fp,mesh);
 #ifdef AMD_RASTER
 #ifdef NATIVE_OFF
-    // Keep native half precision and mesh support on capable devices.
-    fp=mesh=0;
+    // Use the same RT Off, extension and mesh handling for all four comparisons.
+    if(fp && capture())if(auto p=rtstats::counters())
+        InterlockedIncrement64(p+rtstats::labOffset+rtstats::halfModules);
+    if(!rtstats::widenHalf())fp=0;
+    mesh=0;
 #endif
     if(capture() && (fp || rq || mesh || rt)){
 #else
@@ -756,6 +764,9 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     return real;
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
+#ifdef AMD_RASTER
+    rtstats::observeProxy();
+#endif
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
     return redirect(n,fn);

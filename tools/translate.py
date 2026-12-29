@@ -29,13 +29,13 @@ def select(profile):
     raster=keep_fp16 or profile=='rt_off'
     promote.env='vulkan1.3' if raster else 'vulkan1.4'
     analyze=amd_batch.analyze if raster else batch.analyze
-    target=Path('build/amd2' if raster else 'build/batch')
-    logfile=Path('evidence/amd2.jsonl' if raster else 'evidence/local.jsonl')
+    target=Path('build/rx5000-lab1-fp32' if raster else 'build/batch')
+    logfile=Path('evidence/rx5000-lab1-fp32.jsonl' if raster else 'evidence/local.jsonl')
     version=hashlib.sha256(pascal_version.encode()+(source/'amd_batch.py').read_bytes()).hexdigest() if raster else pascal_version
 
     if keep_fp16:
-        target=Path('build/off-native')
-        logfile=Path('evidence/off-native.jsonl')
+        target=Path('build/rx5000-lab1-fp16')
+        logfile=Path('evidence/rx5000-lab1-fp16.jsonl')
         version+='-native'
 
 def publish(path,data):
@@ -60,7 +60,7 @@ def convert(path,raw,sha):
         if hashlib.sha256(data).hexdigest()==previous['converted_sha256']:
             publish(path.with_suffix('.output'),data)
             return dict(previous,cached=True)
-    row=analyze(src,keep_fp16=True,target=target) if keep_fp16 else analyze(src)
+    row=analyze(src,keep_fp16=keep_fp16,target=target) if raster else analyze(src)
     row['version']=version
     if row['validation']!='PASS':
         publish(path.with_suffix('.failed'),b'unsupported')

@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 VERSION='0.6.0'
-REPORT='gpu-check-060.txt'
+REPORT='gpu-check-rx5000-lab1.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
@@ -156,7 +156,7 @@ def run_probe(root,lines):
         if code!=20:raise RuntimeError(f'Vulkan check failed: {stage} ({reason}).')
     return code
 
-def check(root,home,off=False):
+def check(root,home,off=False,*,lab=False):
     lines=['DoomPascal '+VERSION,'avx2='+avx2()]
     report=home/'evidence'/REPORT
     ok=False
@@ -182,6 +182,13 @@ def check(root,home,off=False):
         if code!=0 or not choices:
             if not code:lines.append('probe_reason=missing_gpu_status')
             raise RuntimeError('No eligible GPU found.')
+        if lab:
+            choices=[c for c in choices if c[4]=='rt_off' and lines[c[2]+1:c[2]+2]==['rx5000_fp16=1']
+                    and re.search(r'\| PCI 1002:(?:731e|731f|7340) \|',c[3])]
+            if not choices:
+                lines.append('rx5000_lab=not_eligible')
+                raise RuntimeError('This lab requires a compatible Radeon RX 5000.')
+            lines.append('rx5000_lab=eligible')
         _,_,index,card,profile,available=min(choices)
         if card:lines.append('selected='+card.split(' | ',1)[0])
         if (profile=='rt_off' and lines[index+1:index+2]==['rx5000_fp16=1']

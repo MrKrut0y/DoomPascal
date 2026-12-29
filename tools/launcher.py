@@ -1,9 +1,7 @@
 """DoomPascal 0.6.0 console launcher for Windows."""
 import argparse
 import ctypes
-import msvcrt
 import os
-import updates
 import xbox_game as xbox
 import sys
 import time
@@ -37,8 +35,9 @@ MESSAGES = {
 }
 
 ERRORS = {
+    'This lab requires a compatible Radeon RX 5000.':'Для этой сборки нужна совместимая видеокарта Radeon RX 5000.',
     xbox.MISSING: 'Не найдена соответствующая установка Xbox / Microsoft Store. Войдите в приложение Xbox и проверьте установку DOOM.',
-    xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 4) или проверьте установку в Xbox.',
+    xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 5) или проверьте установку в Xbox.',
     xbox.CHANGED: 'Пакет Xbox изменился во время подготовки. Перезапустите DoomPascal.',
     xbox.AMBIGUOUS: 'Не удалось однозначно определить приложение DOOM в пакете Xbox.',
     xbox.ID_ERROR: 'Windows не удалось прочитать сведения о зарегистрированном пакете DOOM.',
@@ -138,139 +137,66 @@ def choose_folder():
     return client,game
 
 
-def menu_key(check):
-    if check and check.is_alive():
-        # Keep console output on the main thread. A keystroke takes priority
-        # over the network, even while the update request is still in flight.
-        print('> ',end='',flush=True)
-        while check.is_alive() and not msvcrt.kbhit():
-            check.join(0.04)
-        if not check.tag or msvcrt.kbhit():
-            return input('').strip().lower() or '1'
-        print('\r',end='')  # Replace the still-empty prompt with the notice.
-    if check and check.tag:
-        print(text('Update {} available. Press U to open the release page.',
-                   'Доступна версия {}. Нажмите U, чтобы открыть страницу релиза.').format(check.tag[1:]),flush=True)
-    return input('> ').strip().lower() or '1'
-
-
-def menu(args,check=None):
-    try:
-        client,game=pascal.locate()
-    except (RuntimeError,OSError) as exc:
-        print(ERRORS.get(str(exc),str(exc)) if RU else exc)
-        client,game=None,None
-    if not game:
-        print(text('Game not found. Select the game folder.', 'Игра не найдена. Выберите папку игры.'))
-        try:
-            client,game=choose_folder() or (None,None)
-        except (RuntimeError,OSError) as exc:
-            print(ERRORS.get(str(exc),str(exc)) if RU else exc)
-    while True:
-        if game:
-            method='Xbox / Microsoft Store' if isinstance(client,xbox.Package) else 'Steam' if client else text('Direct','Прямой запуск')
-            print(method+' | '+str(game))
-        print(text("1  Standard launch (Enter)\n2  Skip intros\n3  RT Off without intros\n4  Choose game folder\n0  Exit",
-                   "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n3  RT Off без заставок\n4  Выбрать папку игры\n0  Выход"))
-        key=menu_key(check)
-        if key in ('u','г') and check and check.tag:
-            page=updates.release_page(check.tag)
-            try:
-                os.startfile(page)
-            except OSError:
-                print(text('Open in a browser: ', 'Откройте в браузере: ')+page)
-            continue
-        if key=='0':
-            return None
-        if key not in ('1','2','3','4'):
-            continue
-        if key=='4' or not game:
-            try:
-                selected=choose_folder()
-                if selected:
-                    client,game=selected
-            except (RuntimeError,OSError) as exc:
-                print(ERRORS.get(str(exc),str(exc)) if RU else exc)
-            continue
-        args.no_intro=key in ('2','3')
-        args.rt_off=key=='3'
-        return client,game
-
-
 def main():
-    parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
-        'Start DOOM through Steam, Xbox / Microsoft Store or directly from a game folder.',
-        'Запуск DOOM через Steam, Xbox / Microsoft Store или напрямую из папки игры.'))
-    actions = parser.add_mutually_exclusive_group()
-    actions.add_argument('--diagnose',action='store_true',
-                         help=text('Check Vulkan and GPUs without Steam', 'Проверить Vulkan и видеокарты без Steam'))
-    actions.add_argument('--check', action='store_true',
-                         help=text('Check files only', 'Только проверить файлы'))
-    actions.add_argument('--restore', action='store_true',
-                         help=text('Restore files without launching', 'Восстановить файлы без запуска игры'))
-    parser.add_argument('--no-intro', action='store_true',
-                        help=text('Skip startup videos', 'Пропустить стартовые заставки'))
-    rt=parser.add_mutually_exclusive_group()
-    rt.add_argument('--rt-off',action='store_true',
-                    help=text('Skip Vulkan ray tracing commands', 'Пропускать команды трассировки Vulkan'))
-    rt.add_argument('--rt-baseline',action='store_true',
-                        help=text('Compare with unchanged native RT shaders','Сравнить с исходными RT-шейдерами'))
+    parser=argparse.ArgumentParser(allow_abbrev=False,description='RX 5000 AMD Lab 1 | Windows x64 | RT Off')
+    actions=parser.add_mutually_exclusive_group()
+    for flag in ('diagnose','restore','check'):
+        actions.add_argument('--'+flag,action='store_true')
     source=parser.add_mutually_exclusive_group()
-    source.add_argument('--game-dir',type=Path,metavar='PATH',
-                        help=text('Select a game folder for this run','Выбрать папку игры на один запуск'))
-    source.add_argument('--direct',action='store_true',help=text('Direct launch outside Steam and Xbox','Прямой запуск вне Steam и Xbox'))
-    source.add_argument('--xbox',action='store_true',help=text('Use the registered Xbox / Microsoft Store game','Использовать зарегистрированную версию Xbox / Microsoft Store'))
-    source.add_argument('--steam',action='store_true',help=text('Use Steam for this run','Разовый запуск через Steam'))
-    actions.add_argument('--disable-updates',action='store_true',
-                         help=text('Disable update checks until re-enabled','Отключить проверку обновлений'))
-    actions.add_argument('--enable-updates',action='store_true',
-                         help=text('Enable update checks in the menu','Включить проверку обновлений в меню'))
-    args = parser.parse_args()
-    if args.disable_updates or args.enable_updates:
-        if len(sys.argv)!=2:
-            parser.error('Update settings must be used alone')
-        try:
-            updates.set_enabled(pascal.HOME,args.enable_updates)
-        except OSError as exc:
-            print(exc)
-            return 1
-        print(text('Update checks enabled.', 'Проверка обновлений включена.') if args.enable_updates
-              else text('Update checks disabled.', 'Проверка обновлений отключена.'))
-        return 0
-    if (args.game_dir or args.steam or args.direct or args.xbox) and (args.diagnose or args.restore):
-        parser.error('Game folder options require --check or play')
-    if args.rt_off and args.restore:parser.error('--rt-off cannot be used with --restore')
-    if args.rt_baseline and (args.restore or args.diagnose):
-        parser.error('--rt-baseline requires --check or play')
-    if args.diagnose and args.no_intro:
-        parser.error('--diagnose must be used alone')
-    if args.restore and args.no_intro:
-        parser.error('--restore must be used alone')
-    action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
-    interactive=not sys.argv[1:] and sys.stdin.isatty()
+    for flag in ('steam','direct','xbox'):
+        source.add_argument('--'+flag,action='store_true')
+    source.add_argument('--game-dir',type=Path)
+    parser.add_argument('--mode',choices=(1,2,3,4),type=int)
+    args=parser.parse_args()
+    action='diagnose' if args.diagnose else 'restore' if args.restore else 'check' if args.check else 'play'
+    print('DoomPascal | RX 5000 AMD Lab 1 | 0.6.0 | RT Off',flush=True)
+    if action in ('restore','diagnose') and (args.game_dir or args.direct or args.steam or args.xbox):
+        parser.error('Choose a game only for play or --check.')
     options={}
-    if interactive:
-        try:
-            check=updates.Check(pascal.HOME,pascal.gpucheck.VERSION)
-            check.start()
-            selection=menu(args,check)
-        except (KeyboardInterrupt, EOFError):
-            return 0
-        if not selection:
-            return 0
-        options['selection']=selection
-    elif args.direct or args.steam or args.xbox:
-        options['mode']='xbox' if args.xbox else 'direct' if args.direct else 'steam'
-    if action=='play':
-        options['confirm']=confirm_build
-        print(text('Keep this console open until the game exits and the original files are restored.',
-                   'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
     try:
         if args.game_dir:
             options['selection']=installations.selection(args.game_dir.absolute())
-        report(pascal.run(action, report, no_intro=args.no_intro, baseline=args.rt_baseline,
-                          off=args.rt_off, **options))
+        elif args.direct or args.steam or args.xbox:
+            options['mode']='direct' if args.direct else 'xbox' if args.xbox else 'steam'
+        if action=='play':
+            if not options:
+                try:client,game=pascal.locate()
+                except (RuntimeError,OSError) as e:
+                    print(ERRORS.get(str(e),str(e)) if RU else e)
+                    client,game=None,None
+                options['selection']=(client,game)
+            while True:
+                if 'selection' in options:
+                    client,game=options['selection']
+                    if game:
+                        method='Xbox' if isinstance(client,xbox.Package) else 'Steam' if client else text('Direct','Прямой запуск')
+                        print(method+' | '+str(game))
+                if args.mode is None:
+                    print(text('1  FP32 / parallel (Enter)\n2  FP16 / parallel\n3  FP32 / serial\n4  FP16 / serial\n5  Choose game folder\n0  Exit',
+                               '1  FP32 / параллельно (Enter)\n2  FP16 / параллельно\n3  FP32 / по очереди\n4  FP16 / по очереди\n5  Выбрать папку игры\n0  Выход'))
+                    try:key=input('> ').strip() or '1'
+                    except (EOFError,KeyboardInterrupt):return 0
+                    if key=='0':return 0
+                    if key=='5':
+                        folder=choose_folder()
+                        if folder:options={'selection':folder}
+                        continue
+                    if key not in ('1','2','3','4'):continue
+                    number=int(key)
+                else:number=args.mode
+                if 'selection' in options and not options['selection'][1]:
+                    if args.mode is not None:raise RuntimeError('Game not found. Choose the game folder or use --game-dir.')
+                    folder=choose_folder()
+                    if not folder:continue
+                    options['selection']=folder
+                options['lab_mode']=number
+                print('AMD Lab 1 | #'+str(number)+' | '+('FP32' if number%2 else 'FP16')+' | '+
+                      (text('parallel','параллельно') if number<3 else text('serial','по очереди')))
+                break
+            print(text('Leave this window open until the original files are restored.',
+                       'Оставьте консоль открытой до восстановления файлов игры.'),flush=True)
+            options['confirm']=confirm_build
+        report(pascal.run(action,report,no_intro=True,off=True,**options))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason
@@ -279,7 +205,7 @@ def main():
             message = message.replace('Vulkan check timed out: ', 'Истекло время проверки Vulkan на этапе ')
         if RU and isinstance(exc, pascal.launcher_config.ConfigError):
             message = 'launcher.cfg: ' + exc.ru
-        command = 'DoomPascal.exe'
+        command = 'DoomPascal-RX5000.exe'
         print('\n' + message.replace('DoomPascal.exe', command), flush=True)
         if pascal.STATE.exists():
             print(text(f'After closing the game, run {command} --restore.',

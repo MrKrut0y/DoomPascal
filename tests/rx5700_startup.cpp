@@ -1,4 +1,4 @@
-// Five simultaneous callers, as seen in #12. No DOOM files or shader code.
+// Stress more simultaneous callers than the old eight-entry report could hold. No DOOM files or shader code.
 #define LIVE 1
 #define PORTABLE 1
 #define CAPTURE 1
@@ -22,7 +22,7 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateGraphicsPipelines(
     auto old=peak.load();
     while(old<n && !peak.compare_exchange_weak(old,n)){}
     if(parallel){
-        while(entered<5)Sleep(1);
+        while(entered<16)Sleep(1);
     }else{
         while(GetFileAttributesW(L"resume")==INVALID_FILE_ATTRIBUTES)Sleep(5);
         Sleep(3);
@@ -51,7 +51,7 @@ int main(){
     for(unsigned round=0;round<2;round++){
         parallel=round==1;
         entered=peak=0;
-        std::array<std::thread,5> workers;
+        std::array<std::thread,16> workers;
         for(unsigned i=0;i<workers.size();i++)workers[i]=std::thread([=]{
             VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
             ci.subpass=i;
@@ -60,7 +60,7 @@ int main(){
             assert(r==(i==2?VK_ERROR_OUT_OF_DEVICE_MEMORY:VK_SUCCESS));
         });
         for(auto& t:workers)t.join();
-        assert(peak==(parallel?5u:1u));
+        assert(peak==(parallel?16u:1u));
         graphics_trace::presented(VK_SUCCESS);
         assert(!graphics_trace::serialDevice.load());
     }

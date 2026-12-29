@@ -18,9 +18,20 @@ COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 LOG_ID=struct.Struct('<2Q')
 LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
+LAB=struct.Struct('<7Q')
+LAB_OFFSET=LOG_OFFSET+LOG_ID.size
 class Session:
     def __init__(self, view):
         self.view=view
+
+    def lab(self):
+        mode,launcher,game,flags,pci,serial,half=LAB.unpack_from(self.view,LAB_OFFSET)
+        names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
+        return dict(mode=mode,precision='FP32' if mode%2 else 'FP16',
+                    requested_serial=mode>=3,launcher_proxy_seen=bool(launcher),game_proxy_seen=bool(game),
+                    flags={name:bool(flags&(1<<i)) for i,name in enumerate(names)} if game else None,
+                    device_id=f'{pci:04x}' if pci else None,serial=bool(serial) if pci else None,
+                    fp16_modules=half)
 
     def presents(self):
         return struct.unpack_from("<Q",self.view,8)[0]
@@ -43,14 +54,16 @@ class Session:
             'attached','present','present_errors','fifo_active','fifo_skipped','paced_waits','wait_us')})
 
 @contextmanager
-def session(queue,native=False,baseline=False):
+def session(queue,native=False,baseline=False,mode=4):
+    if mode not in (1,2,3,4):raise ValueError('Invalid lab mode')
     locator=queue/'profile-v12'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
-    size=LOG_OFFSET+LOG_ID.size
+    size=LAB_OFFSET+LAB.size
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
         struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)
+        LAB.pack_into(view,LAB_OFFSET,mode,0,0,0,0,0,0)
         try:
             with locator.open('xb') as stream:
                 stream.write(token.encode('ascii'))
