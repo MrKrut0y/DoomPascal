@@ -1,4 +1,4 @@
-"""DoomPascal 0.5.7 console launcher for Windows."""
+"""DoomPascal 0.5.8 console launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt
@@ -56,7 +56,6 @@ ERRORS = {
     'RT baseline requires a native Ray Query GPU.': 'Для сравнения нужна видеокарта с поддержкой Ray Query.',
     'No eligible GPU found.': 'Подходящая видеокарта не найдена. Причина указана в строке status.',
     'Missing Vulkan loader exports.': 'В системном загрузчике Vulkan нет необходимых функций.',
-    'Vulkan GPU check failed.': 'Не удалось проверить видеокарту через Vulkan.',
     'Restore the previous session first.': 'Сначала выполните DoomPascal.exe --restore.',
     'Game not found. Choose the game folder or use --game-dir.': 'Игра не найдена. Выберите папку игры или укажите --game-dir.',
     'Select the DOOM folder containing DOOMTheDarkAges.exe and base.': 'Выберите папку с DOOMTheDarkAges.exe и каталогом base.',
@@ -270,6 +269,9 @@ def main():
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason
+        if RU:
+            message = message.replace('Vulkan check failed: ', 'Сбой проверки Vulkan на этапе ')
+            message = message.replace('Vulkan check timed out: ', 'Истекло время проверки Vulkan на этапе ')
         if RU and isinstance(exc, pascal.launcher_config.ConfigError):
             message = 'launcher.cfg: ' + exc.ru
         command = 'DoomPascal.exe'

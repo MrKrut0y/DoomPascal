@@ -29,12 +29,13 @@ static const char* const names[]={
     "VK_NV_low_latency","VK_KHR_get_memory_requirements2"
 };
 static bool enabled=false;
+static bool arc=false;
 static const char* const lookup="vkGetMicromapBuildSizesEXT";
 static void VKAPI_CALL dummy(){}
 extern "C" {
 VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice,VkPhysicalDeviceProperties* p){
     *p={};p->deviceType=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-    p->apiVersion=VK_API_VERSION_1_4;p->vendorID=0x10de;p->deviceID=0x2484;
+    p->apiVersion=VK_API_VERSION_1_4;p->vendorID=arc?0x8086:0x10de;p->deviceID=arc?0x56a0:0x2484;
 }
 VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateDeviceExtensionProperties(VkPhysicalDevice,const char*,
         uint32_t* count,VkExtensionProperties* out){
@@ -78,9 +79,11 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice,const char
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance,const char*){return dummy;}
 }
-int main(){
+int main(int argc,char** argv){
+    arc=argc==2 && !strcmp(argv[1],"--arc");
     assert(capture());
     auto gpu=(VkPhysicalDevice)1;
+    assert(testGPU(gpu));
     uint32_t n=0;
     assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,nullptr)==VK_SUCCESS && n>1);
     std::vector<VkExtensionProperties> list(n);

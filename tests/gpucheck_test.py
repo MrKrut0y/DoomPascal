@@ -39,6 +39,26 @@ with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO(
     assert run(0,b'status=rt_off\nstatus=rt_performance')
     assert run(0,b'status=rt_off',exports=False,blocked=True)
     assert run(10,blocked=True)
+    def report():return (root/'evidence'/g.REPORT).read_text()
+    assert 'probe_reason=loader_open_failed' in report()
+    for cpu in ('yes','no','unknown'):
+        with patch.object(g,'avx2',return_value=cpu):
+            assert run(0,b'GPU 0 | Intel Iris Xe | PCI 8086:9a49 | integrated\nstatus=rt_off')
+            assert 'avx2='+cpu in report() and 'preflight=candidate' in report()
+    assert run(15,b'probe_stage=vkCreateInstance\ninstance_error=-9',blocked=True)
+    assert 'probe_stage=vkCreateInstance' in report() and 'VK_ERROR_INCOMPATIBLE_DRIVER' in report()
+    assert run(17,b'gpu_count=0',blocked=True)
+    assert 'probe_reason=no_vulkan_devices' in report()
+    partial=b'probe_gpu=1\nprobe_stage=vkGetPhysicalDeviceFeatures2\nunrelated'
+    assert run(0xc0000005,partial,blocked=True)
+    assert 'probe_gpu=1' in report() and 'probe_exit_hex=0xC0000005' in report()
+    with patch.object(g,'system_dir',return_value=root),patch.object(g.subprocess,'run',
+            side_effect=subprocess.TimeoutExpired('probe',25,output=partial)):
+        try:g.check(root,root)
+        except RuntimeError as e:assert 'timed out' in str(e)
+        else:raise AssertionError('timeout allowed')
+    assert 'probe_reason=timeout' in report() and 'probe_stage=vkGetPhysicalDeviceFeatures2' in report()
+    assert 'unrelated' not in report()
     assert run(exports=False,blocked=True)
     path.write_bytes(b'another test fixture')
     assert not run(signature=False,blocked=True)

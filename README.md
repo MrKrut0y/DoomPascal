@@ -4,13 +4,13 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**DoomPascal 0.5.7** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
+**DoomPascal 0.5.8** is an experimental Vulkan mod for NVIDIA GeForce, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
 
 I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6gb)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4gb)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100).
 
 A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135) on a GPU with **less than 8 GB of VRAM**.
 
-**Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/DoomPascal/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Radeon and [Linux/Proton](#linux) users are especially welcome.
+**Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/DoomPascal/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Intel, Radeon and [Linux/Proton](#linux) users are especially welcome.
 
 ![GTX 1080 Ti gameplay at 1920×1080 with the counter showing 64 FPS](evidence/gameplay.png)
 
@@ -20,7 +20,7 @@ A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPasc
 
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-057.txt`.
+3. If you see `preflight=blocked`, check `status` for each GPU and the `loader_*` lines. If the Vulkan check fails, include `probe_stage`, `probe_reason` and any Vulkan error code in your report. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-058.txt`.
 4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Reports are never sent automatically.
 
 If RT Off crashes before the first frame on Windows, also attach `last-session-off.json` from the same folder. Its `vulkan_startup` section lists recent calls, errors and calls that did not return before the log ended.
@@ -30,10 +30,14 @@ Windows now recognizes a verified x64 build of Vulkan Loader 1.3.300.0 by its SH
 ### Automatic profile selection
 
 - **Pascal** (`pascal`) runs on the GTX 1080 Ti and other discrete NVIDIA GPUs with a ray tracing pipeline but no Ray Query. It keeps the main pipeline, treats inline queries as misses and promotes FP16 to FP32.
-- **RT Performance** (`native_rt`) — GeForce RTX and Radeon cards with Ray Query and FP16 support can run the game with ray tracing enabled. This profile simplifies some ray queries, which may affect lighting, shadows and reflections.
-- **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically on compatible AMD GPUs and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can also enable it on compatible GTX cards including the GTX 1080 Ti (`rt_off`), and on RTX and Radeon cards with Ray Query and FP16 (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
+- **RT Performance** (`native_rt`) — GeForce RTX, Radeon and Intel Arc cards with Ray Query and FP16 support can run the game with ray tracing enabled. This profile simplifies some ray queries, which may affect lighting, shadows and reflections.
+- **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically on compatible AMD, Intel and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can also enable it on compatible GTX cards including the GTX 1080 Ti (`rt_off`), and on RTX, Radeon and Intel Arc cards with Ray Query and FP16 (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
 
 On Windows, RT Off uses native FP16 on Radeon RX 5000 cards when the driver supports `shaderFloat16` and `VK_KHR_pipeline_library`. Otherwise it keeps the FP32 fallback.
+
+**Intel graphics** are experimental on Windows and Linux (Proton). Compatible Iris Xe and UHD GPUs without ray tracing default to RT Off. Arc GPUs with the required Vulkan features default to RT Performance. Profile selection has been tested with simulated devices. Gameplay on Intel is unverified.
+
+**AVX2 check** runs on Windows and Linux. If you see `avx2=no`, the launcher warns that the game may crash and lets you continue. A value of `unknown` means the check was inconclusive.
 
 **AMD integrated graphics** are supported experimentally on Windows and Linux (Proton). The launcher selects RT Performance or RT Off based on Vulkan support. Gameplay on integrated GPUs is unverified.
 
@@ -42,7 +46,7 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 ## Windows · Install and play
 
 1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
-2. Use **DoomPascal-0.5.7.zip**.
+2. Use **DoomPascal-0.5.8.zip**.
 3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
 4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
 5. Leave the console open while playing. The first launch can take several minutes.
@@ -111,10 +115,10 @@ The launcher checks driver features and selects the first eligible profile.
 
 | Profile | Requirements and behavior |
 |---|---|
-| `native_rt` · RT Performance | Run with ray tracing enabled on GeForce RTX and Radeon cards that support Ray Query and FP16. |
+| `native_rt` · RT Performance | Run with ray tracing enabled on GeForce RTX, Radeon and Intel Arc cards that support Ray Query and FP16. |
 | `pascal` | Discrete NVIDIA GPUs with a ray tracing pipeline but no Ray Query, including the GTX 1080 Ti. |
-| `rt_off` | Optional on compatible GTX cards. Automatic on compatible AMD GPUs and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
-| `rt_off_native` | Optional RT Off on compatible RTX and Radeon GPUs with Vulkan 1.3, Ray Query and FP16. |
+| `rt_off` | Optional on compatible GTX cards. Automatic on compatible AMD, Intel and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query. Vulkan requirements are the same as on Windows. |
+| `rt_off_native` | Optional RT Off on compatible RTX, Radeon and Intel Arc GPUs with Vulkan 1.3, Ray Query and FP16. |
 | `linux_radv` | Selected RX 580, Vega and RX 5000 cards on Mesa RADV can fall back to [Mesa software ray tracing](https://docs.mesa3d.org/drivers/radv.html) if RT Off is unavailable or fails preflight. |
 
 ### Launching through Steam and Proton
@@ -126,7 +130,7 @@ The launcher checks driver features and selects the first eligible profile.
 python3 "$HOME/DoomPascal/linux/doompascal.py" -- %command%
 ```
 
-To use RT Off without startup videos on compatible GTX, RTX and Radeon cards, use this Steam launch option.
+To use RT Off without startup videos on compatible GTX, RTX, Radeon and Intel Arc cards, use this Steam launch option.
 
 ```sh
 python3 "$HOME/DoomPascal/linux/doompascal.py" --rt-off --no-intro -- %command%

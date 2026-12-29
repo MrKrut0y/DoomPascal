@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as folder,redirect_stdout(io.StringIO()):
             assert result==('loader',mode,vendor=='10de')
             assert checked.call_args.args[-1]==mode
             assert 'profile='+mode+'\n' in (root/'evidence'/g.REPORT).read_text()
-    for vendor in ['10de','1002']:
+    for vendor in ['10de','1002','8086']:
         trial(vendor,'native_rt')
         trial(vendor,'rt_off_native',off=True)
         trial(vendor,'native_rt',supported=False)
@@ -31,10 +31,15 @@ with tempfile.TemporaryDirectory() as folder,redirect_stdout(io.StringIO()):
     igpu=b'GPU 0 | Radeon 780M | PCI 1002:15bf | integrated\nstatus=rt_performance\nrt_off_available=1\n'
     vega=b'GPU 0 | Radeon | PCI 1002:15e7 | integrated\nstatus=rt_off\n'
     gtx=b'GPU 1 | GTX | PCI 10de:1b06\nstatus=candidate\nrt_off_available=1\n'
-    rejected=b'GPU 1 | other | PCI 8086:0000\nstatus=unsupported_vendor\n'
+    rejected=b'GPU 1 | other | PCI 1234:0000\nstatus=unsupported_vendor\n'
+    iris=b'GPU 0 | Iris Xe | PCI 8086:9a49 | integrated\nstatus=rt_off\n'
+    arc=b'GPU 1 | Arc | PCI 8086:56a0 | discrete\nstatus=rt_performance\nrt_off_available=1\n'
     navi=b'GPU 0 | Radeon RX 5700 XT | PCI 1002:731f | Vulkan 1.4.315 | driver 8388961\nstatus=rt_off\n'
     fp16=navi+b'rx5000_fp16=1\n'
     for details,off,expected,nvidia in [
+            (iris,False,'rt_off',False),(iris+gtx,False,'pascal',True),
+            (iris+arc,False,'native_rt',False),(iris+arc,True,'rt_off_native',False),
+            (arc.replace(b'discrete',b'integrated')+gtx,False,'pascal',True),
             *((record.replace(b'731f',pci).replace(b'5700 XT',model),off,expected,False)
               for pci,model in [(b'7340',b'5300M'),(b'7340',b'5500 XT'),(b'731f',b'5600M'),
                                 (b'731f',b'5700 XT'),(b'731e',b'5700B')]
@@ -67,4 +72,4 @@ with tempfile.TemporaryDirectory() as folder,redirect_stdout(io.StringIO()):
     assert not p.tr.keep_fp16 and p.tr.raster and p.tr.version!=v
     p.tr.select('pascal')
     assert not p.tr.keep_fp16 and not p.tr.raster
-print('PASS RTX/Radeon/Pascal selection, CLI options, Vulkan 1.2 guard and FP16 cache isolation')
+print('PASS Intel/RTX/Radeon/Pascal selection, CLI options, Vulkan 1.2 guard and FP16 cache isolation')

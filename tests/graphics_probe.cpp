@@ -30,7 +30,7 @@ int main(){
     for(unsigned i=0;i<count;i++){
         VkPhysicalDeviceProperties p{};
         vkGetPhysicalDeviceProperties(cards[i],&p);
-        if(p.vendorID!=0x1002 || p.apiVersion<VK_API_VERSION_1_3)continue;
+        if((p.vendorID!=0x1002 && p.vendorID!=0x8086) || p.apiVersion<VK_API_VERSION_1_3)continue;
         VkQueueFamilyProperties families[64]{};
         uint32_t nf=64;
         vkGetPhysicalDeviceQueueFamilyProperties(cards[i],&nf,families);

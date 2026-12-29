@@ -1,12 +1,26 @@
 #!/usr/bin/env python3
-"""DoomPascal 0.5.7. Linux launcher and isolated Vulkan capability test."""
+"""DoomPascal 0.5.8. Linux launcher and isolated Vulkan capability test."""
 import ctypes as c
 import argparse, json, os, sys, subprocess
 from pathlib import Path
-VERSION='0.5.7'
+VERSION='0.5.8'
 LAYER='VK_LAYER_DOOMPASCAL_compat'
 ROOT=Path(__file__).resolve().parent
 U,P,S=c.c_uint32,c.c_void_p,c.c_char_p
+
+def avx2():
+    try:
+        with Path('/proc/cpuinfo').open(encoding='ascii',errors='replace') as info:
+            flags=[line.partition(':')[2].split() for line in info if line.partition(':')[0].strip()=='flags']
+    except OSError:
+        return 'unknown'
+    if not flags:return 'unknown'
+    return 'yes' if all('avx2' in cpu for cpu in flags) else 'no'
+
+def stage(name):
+    if sys.argv[1:] in (['--scan'],['--compile']):
+        print('probe_stage='+name,file=sys.stderr,flush=True)
+
 class App(c.Structure):
     _fields_=[('type',U),('next',P),('app',S),('version',U),('engine',S),('engineVer',U),('api',U)]
 class Instance(c.Structure):
@@ -17,6 +31,7 @@ class Ext(c.Structure):
     _fields_=[('name',c.c_char*256),('version',U)]
 def scan(compile_rt=False):
     if c.sizeof(P)!=8:raise RuntimeError('64-bit Python required')
+    stage('load_vulkan')
     vk=c.WinDLL('vulkan-1.dll',winmode=0x800) if os.name=='nt' else c.CDLL('libvulkan.so.1')
     def fn(name,ret,*args):
         f=getattr(vk,'vk'+name)
@@ -24,6 +39,7 @@ def scan(compile_rt=False):
         f.argtypes=args
         return f
     def call(f,*args):
+        stage(getattr(f,'__name__','vkCreateRayTracingPipelinesKHR'))
         r=f(*args)
         if r:raise RuntimeError(f'{getattr(f,"__name__","RT pipeline")}: VkResult {r}')
     app=App(0,None,b'DoomPascal-probe',1,None,0,(1<<22)|(2<<12))
@@ -43,7 +59,8 @@ def scan(compile_rt=False):
         n=U(32)
         gpus=(P*32)()
         call(devices,inst,c.byref(n),gpus)
-        for gpu in gpus[:n.value]:
+        for index,gpu in enumerate(gpus[:n.value]):
+            stage('vkGetPhysicalDeviceProperties2 GPU '+str(index))
             dr=Block(1000196000)
             prop=Block(1000059001,c.addressof(dr))
             properties(gpu,c.byref(prop))
@@ -65,12 +82,14 @@ def scan(compile_rt=False):
                     node=Block(stype,f.next)
                     blocks[label]=node
                     f.next=c.addressof(node)
+            stage('vkGetPhysicalDeviceFeatures2 GPU '+str(index))
             features(gpu,c.byref(f))
             flags={k:bool(v.data[1 if k=='mesh' else 0]) for k,v in blocks.items()}
             flags['deferred']='VK_KHR_deferred_host_operations' in exts
             flags['swapchain']='VK_KHR_swapchain' in exts
             results.append(dict(name=name,pci='%04x:%04x'%(vendor,device),radv=dr.data[0]==3,discrete=kind==2,integrated=kind==1,api='%d.%d.%d'%(api>>22,(api>>12)&1023,api&4095),features=flags))
             profile=classify(results[-1])
+            results[-1]['status']=status(results[-1])
             simulated=dr.data[0]==3 and 'null hardware' in name.lower()
             probe_pci=os.getenv('DOOMPASCAL_PCI')
             if compile_rt and (not probe_pci or results[-1]['pci']==probe_pci) and (profile or simulated):
@@ -78,6 +97,7 @@ def scan(compile_rt=False):
                 try:results[-1]['compiled']=smoke(gpu,fn,call,profile=='pascal')
                 except RuntimeError as error:results[-1]['error']=str(error)
     finally:
+        stage('vkDestroyInstance')
         fn('DestroyInstance',None,P,P)(inst,None)
     return results
 
@@ -159,33 +179,48 @@ def emulation(env,devices):
     return result
 
 def probe(env,compile_rt):
-    cp=subprocess.run([sys.executable,os.path.abspath(__file__),'--compile' if compile_rt else '--scan'],
-                      text=True,capture_output=True,timeout=45,env=env)
+    try:
+        cp=subprocess.run([sys.executable,os.path.abspath(__file__),'--compile' if compile_rt else '--scan'],
+                          text=True,errors='replace',capture_output=True,timeout=45,env=env)
+    except subprocess.TimeoutExpired as exc:
+        tail=(exc.stderr or b'').decode(errors='replace')[-320:]
+        raise RuntimeError('Vulkan probe timed out after 45 s. '+tail) from exc
     if cp.returncode:
         raise RuntimeError('Vulkan probe failed (%d) %s'%(cp.returncode,cp.stderr[-320:]))
     if compile_rt and env.get('DOOMPASCAL_PROFILE') in ('rt_off','rt_off_native'):
         if 'DoomPascal: RT Off stages=1 ' not in cp.stderr:
             raise RuntimeError('RT Off layer did not replace the test RT shader.')
-    return json.loads(cp.stdout)
+    cards=json.loads(cp.stdout)
+    if not cards:raise RuntimeError('No Vulkan devices found. Check the GPU driver and Vulkan ICD.')
+    return cards
 
 def eligible(dev):
     return target(dev) and dev.get('compiled',False) and 'null hardware' not in dev['name'].lower() and all(dev['features'].get(k) for k in REQUIRED)
 
-def classify(dev):
-    if 'null hardware' in dev['name'].lower():return None
+def status(dev):
+    if 'null hardware' in dev['name'].lower():return 'null_hardware'
     vendor=dev['pci'].split(':')[0]
-    if vendor not in ('10de','1002'):return None
-    if not dev['discrete'] and not (vendor=='1002' and dev.get('integrated')):return None
+    if vendor not in ('10de','1002','8086'):return 'unsupported_vendor'
+    if not dev['discrete'] and not (vendor in ('1002','8086') and dev.get('integrated')):return 'not_discrete'
     flags=dev['features']
     api=tuple(int(i) for i in dev.get('api','0.0').split('.')[:2])
-    if api<(1,2):return None
-    if (api>=(1,3) and not flags.get('pipeline') and not flags.get('query')
-            and flags.get('address') and flags.get('swapchain')):return 'rt_off'
+    if api<(1,2):return 'need_vulkan_1_2'
+    raster=not flags.get('pipeline') and not flags.get('query')
+    if raster and api>=(1,3) and flags.get('address') and flags.get('swapchain'):return 'rt_off'
     if target(dev):return 'linux_radv'
-    if not all(flags.get(k) for k in ('pipeline','as','address','deferred','swapchain')):return None
-    if flags.get('query') and flags.get('fp16'):return 'native_rt'
-    if vendor=='10de' and not flags.get('query'):return 'pascal'
-    return None
+    if raster and api<(1,3):return 'need_vulkan_1_3'
+    if not flags.get('address'):return 'need_buffer_device_address'
+    if not flags.get('swapchain'):return 'need_swapchain'
+    if not flags.get('pipeline'):return 'need_ray_tracing_pipeline'
+    if not flags.get('as'):return 'need_acceleration_structure'
+    if not flags.get('deferred'):return 'need_deferred_host_operations'
+    if not flags.get('query') and vendor!='10de':return 'need_ray_query'
+    if flags.get('query') and not flags.get('fp16'):return 'need_native_fp16'
+    return 'native_rt' if flags.get('query') else 'pascal'
+
+def classify(dev):
+    result=status(dev)
+    return result if result in ('rt_off','linux_radv','native_rt','pascal') else None
 
 def configure(profile,dev,env):
     if profile=='linux_radv':return emulation(env,[dev])
@@ -244,13 +279,16 @@ def run(args):
             notice.start(VERSION)
         except (ImportError,OSError):
             pass
+    cpu=avx2()
+    print('avx2='+cpu,flush=True)
+    if cpu=='no':print('Warning: AVX2 not reported. The game may crash. The AVX2 check does not block launch.',flush=True)
     initial=probe(os.environ,False)
     print('Vulkan:',json.dumps(initial,ensure_ascii=True),flush=True)
     choice=next(((m,d) for discrete in (True,False)
                  for m in ('native_rt','pascal','rt_off','linux_radv')
                  for d in initial if d['discrete']==discrete and classify(d)==m),None)
     if not choice:
-        print('No compatible GPU. RT Off needs a discrete NVIDIA GPU or a compatible AMD GPU with Vulkan 1.3, buffer device address and swapchain. See Vulkan features above.')
+        print('No compatible GPU. See status above. RT Off requires Vulkan 1.3, buffer device address and swapchain on compatible AMD, Intel or discrete NVIDIA graphics.')
         return 1
     profile,dev=choice
     if off and profile!='rt_off':

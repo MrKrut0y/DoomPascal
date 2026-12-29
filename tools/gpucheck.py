@@ -5,10 +5,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
-VERSION='0.5.7'
-REPORT='gpu-check-057.txt'
+VERSION='0.5.8'
+REPORT='gpu-check-058.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
@@ -98,21 +99,74 @@ def verify(root,system,log):
         log.append('loader_trust=verified_signature')
     return actual
 
-def check(root,home,off=False):
-    lines=['DoomPascal '+VERSION]
-    report=home/'evidence'/REPORT
-    ok=False
+def avx2():
+    # PF_AVX2_INSTRUCTIONS_AVAILABLE requires Windows 10 2004 or newer.
     try:
-        system=system_dir()
-        expected=verify(root,system,lines)
+        if sys.getwindowsversion().build>=19041:
+            return 'yes' if ctypes.windll.kernel32.IsProcessorFeaturePresent(40) else 'no'
+    except (OSError,AttributeError):
+        pass
+    return 'unknown'
+
+PROBE_ERRORS={
+    10:'loader_open_failed',11:'missing_vkGetInstanceProcAddr',12:'missing_vulkan_function',
+    13:'loader_version_failed',14:'need_vulkan_1_2',15:'create_instance_failed',
+    16:'enumerate_gpus_failed',17:'no_vulkan_devices',20:'no_eligible_gpu',
+}
+VK_ERRORS={-1:'VK_ERROR_OUT_OF_HOST_MEMORY',-2:'VK_ERROR_OUT_OF_DEVICE_MEMORY',
+           -3:'VK_ERROR_INITIALIZATION_FAILED',-4:'VK_ERROR_DEVICE_LOST',
+           -6:'VK_ERROR_LAYER_NOT_PRESENT',-7:'VK_ERROR_EXTENSION_NOT_PRESENT',
+           -8:'VK_ERROR_FEATURE_NOT_PRESENT',-9:'VK_ERROR_INCOMPATIBLE_DRIVER',5:'VK_INCOMPLETE'}
+
+def probe_output(raw,lines):
+    stage='start_vkcheck'
+    gpu=None
+    for line in (raw or b'').decode('ascii','replace').splitlines():
+        if re.fullmatch(r'probe_stage=[A-Za-z0-9_]{1,100}',line):
+            stage=line.split('=',1)[1]
+        elif re.fullmatch(r'probe_gpu=\d{1,2}',line):
+            gpu=line
+        elif line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','rt_off_available=',
+                              'rx5000_fp16=','device_error=','gpu_count=','win32_error=',
+                              'instance_error=','vk_result=')):
+            lines.append(line[:512])
+            result=re.search(r'(?:instance_error|vk_result|VkResult)=(-?\d{1,11})$',line)
+            if result and int(result[1]) in VK_ERRORS:
+                lines.append('vk_result_name='+VK_ERRORS[int(result[1])])
+    if gpu and stage in ('vkGetPhysicalDeviceProperties','vkEnumerateDeviceExtensionProperties',
+                         'vkGetPhysicalDeviceFeatures2'):
+        lines.append(gpu)
+    return stage
+
+def run_probe(root,lines):
+    try:
         probe=subprocess.run([root/'vkcheck.exe'],cwd=root,capture_output=True,
                              timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
-        for line in probe.stdout.decode('ascii','replace').splitlines():
-            if line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','rt_off_available=','rx5000_fp16=','instance_error=')):
-                lines.append(line[:512])
-        if probe.returncode not in (0,20):
-            lines.append('probe_error='+str(probe.returncode))
-            raise RuntimeError('Vulkan GPU check failed.')
+    except subprocess.TimeoutExpired as exc:
+        stage=probe_output(exc.stdout,lines)
+        lines.extend(['probe_stage='+stage,'probe_reason=timeout','probe_timeout_seconds=25'])
+        raise RuntimeError('Vulkan check timed out: '+stage) from exc
+    stage=probe_output(probe.stdout,lines)
+    code=probe.returncode
+    if code:
+        reason=PROBE_ERRORS.get(code,'probe_terminated')
+        if code!=20:lines.append('probe_stage='+stage)
+        lines.extend(['probe_error='+str(code),'probe_reason='+reason])
+        if code not in PROBE_ERRORS:lines.append('probe_exit_hex=0x%08X'%(code & 0xffffffff))
+        if code!=20:raise RuntimeError(f'Vulkan check failed: {stage} ({reason}).')
+    return code
+
+def check(root,home,off=False):
+    lines=['DoomPascal '+VERSION,'avx2='+avx2()]
+    report=home/'evidence'/REPORT
+    ok=False
+    stage='system_directory'
+    try:
+        system=system_dir()
+        stage='verify_loader'
+        expected=verify(root,system,lines)
+        stage='start_vkcheck'
+        code=run_probe(root,lines)
         # Keep working discrete configurations ahead of newly eligible iGPUs.
         profiles={'rt_performance':'native_rt','candidate':'pascal','rt_off':'rt_off'}
         choices=[]
@@ -125,7 +179,8 @@ def check(root,home,off=False):
                 available=lines[i+1:i+2]==['rt_off_available=1']
                 choices.append((card.endswith(' | integrated'),list(profiles).index(status),i,
                                 card,profiles[status],available))
-        if probe.returncode!=0 or not choices:
+        if code!=0 or not choices:
+            if not code:lines.append('probe_reason=missing_gpu_status')
             raise RuntimeError('No eligible GPU found.')
         _,_,index,card,profile,available=min(choices)
         if card:lines.append('selected='+card.split(' | ',1)[0])
@@ -136,6 +191,7 @@ def check(root,home,off=False):
             if not available:raise RuntimeError('RT Off requires a compatible GPU with Vulkan 1.3.')
             profile='rt_off_native' if profile=='native_rt' else 'rt_off'
         lines.append('profile='+profile)
+        stage='loader_exports'
         exports=exports_ok(root,system/'vulkan-1.dll',profile)
         lines.append('loader_exports='+('pass' if exports else 'incomplete'))
         if not exports:
@@ -143,8 +199,10 @@ def check(root,home,off=False):
         ok=True
         return expected,profile,'| PCI 10de:' in card
     except (OSError,subprocess.SubprocessError) as e:
+        lines.append('probe_stage='+stage)
         lines.append('check_error='+type(e).__name__)
-        raise RuntimeError('Vulkan GPU check failed.') from e
+        if getattr(e,'winerror',None):lines.append('win32_error='+str(e.winerror))
+        raise RuntimeError('Vulkan check failed: '+stage+' ('+type(e).__name__+').') from e
     finally:
         lines.append('preflight='+('candidate' if ok else 'blocked'))
         print('\n'.join(lines),flush=True)
@@ -153,3 +211,7 @@ def check(root,home,off=False):
         temp.write_text('\n'.join(lines)+'\n',encoding='utf8')
         temp.replace(report)
         print(report,flush=True)
+        if 'avx2=no' in lines:
+            ru=(ctypes.windll.kernel32.GetUserDefaultUILanguage() & 1023)==25
+            print('Внимание! AVX2 недоступен. Игра может вылететь. Проверка AVX2 не блокирует запуск.' if ru else
+                  'Warning: AVX2 unavailable. The game may crash. The AVX2 check does not block launch.',flush=True)

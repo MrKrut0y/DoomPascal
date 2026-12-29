@@ -49,7 +49,7 @@ int main(){
     }
     native=true;assert(!check().eligible() && !check().native());
     fp16=true;
-    for(auto id:{0x10de,0x1002}){
+    for(auto id:{0x10de,0x1002,0x8086}){
         vendor=id;
         assert(check().native() && check().nativeOff() && !check().eligible());
         api=VK_API_VERSION_1_2;assert(check().native() && !check().nativeOff());api=VK_API_VERSION_1_3;
@@ -57,7 +57,7 @@ int main(){
         accel=false;assert(!check().native());accel=true;
         native=false;assert(!check().native());native=true;
     }
-    vendor=0x8086;assert(!check().native());
+    vendor=0x1234;assert(!check().native());
     vendor=0x10de;native=false;fp16=false;
     for(auto name:{"VK_KHR_ray_tracing_pipeline","VK_KHR_acceleration_structure",
                    "VK_KHR_swapchain","VK_KHR_deferred_host_operations"}){
@@ -110,9 +110,28 @@ int main(){
     for(auto kind:{VK_PHYSICAL_DEVICE_TYPE_CPU,VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU,VK_PHYSICAL_DEVICE_TYPE_OTHER}){
         other.props.deviceType=kind;assert(!other.native() && !other.raster());
     }
-    vendor=0x8086;assert(!check().native());
-    discrete=true;pipeline=accel=native=fp16=false;
-    vendor=0x8086;assert(!check().raster());
+    vendor=0x8086;
+    for(auto id:{0x56a0,0x7d55,0x9a49,0x3e92}){
+        device=id;discrete=id==0x56a0;
+        pipeline=accel=native=fp16=true;
+        assert(check().native() && check().nativeOff() && !check().eligible());
+        fp16=false;assert(!check().native());fp16=true;
+        native=false;assert(!check().eligible() && !check().raster());
+        pipeline=accel=false;
+        for(bool half:{false,true}){
+            fp16=half;
+            assert(check().raster() && !check().rx5000Off() && !check().nativeOff());
+            api=VK_API_VERSION_1_2;assert(!check().raster());api=VK_API_VERSION_1_3;
+            bda=false;assert(!check().raster());bda=true;
+            skip="VK_KHR_swapchain";assert(!check().raster());skip="";
+        }
+    }
+    fail=true;
+    compat::Probe probe{[](const char*){}};
+    assert(!compat::inspect(VK_NULL_HANDLE,props,extensions,features,&probe).queried);
+    assert(probe.result==VK_ERROR_INITIALIZATION_FAILED && !std::strcmp(probe.error,"extension_count"));
+    fail=false;discrete=true;pipeline=accel=native=fp16=false;
+    vendor=0x1234;assert(!check().raster());
     vendor=0x10de;device=0x1c82;assert(check().raster());
     api=VK_API_VERSION_1_2;assert(!check().raster());api=VK_API_VERSION_1_3;
     accel=true;assert(check().raster());

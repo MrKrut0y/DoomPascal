@@ -1,4 +1,4 @@
-"""After a portable build, run from an isolated Windows checkout with a compatible Radeon."""
+"""After a portable build, run from an isolated Windows checkout with compatible Radeon or Intel graphics."""
 import json, os, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 root=Path.cwd()

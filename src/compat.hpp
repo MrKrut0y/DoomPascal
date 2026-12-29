@@ -10,9 +10,10 @@ struct Info {
     bool query=false, fp16=false, mesh=false, swap=false, pipelineLibrary=false;
     const char* status() const {
         if(!queried)return "probe_failed";
-        if(props.vendorID!=0x10de && props.vendorID!=0x1002)return "unsupported_vendor";
-        const bool amdIntegrated=props.vendorID==0x1002 && props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
-        if(props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && !amdIntegrated)return "not_discrete";
+        const bool nvidia=props.vendorID==0x10de;
+        if(!nvidia && props.vendorID!=0x1002 && props.vendorID!=0x8086)return "unsupported_vendor";
+        const bool integrated=!nvidia && props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        if(props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && !integrated)return "not_discrete";
         if(props.apiVersion<VK_API_VERSION_1_2)return "need_vulkan_1_2";
         if(!pipeline && !query){
             if(props.apiVersion<VK_API_VERSION_1_3)return "need_vulkan_1_3";
@@ -26,7 +27,7 @@ struct Info {
         if(!address)return "need_buffer_device_address";
         if(!swap)return "need_swapchain";
         if(query)return fp16?"rt_performance":"need_native_fp16";
-        if(props.vendorID==0x1002)return "need_ray_query";
+        if(!nvidia)return "need_ray_query";
         return "candidate";
     }
     bool raster() const {return !std::strcmp(status(),"rt_off");}
@@ -55,17 +56,32 @@ struct Info {
 };
 
 // Only call original loader functions here, never the extension wrappers.
+struct Probe {
+    void (*stage)(const char*);
+    VkResult result=VK_SUCCESS;
+    const char* error=nullptr;
+};
 inline Info inspect(VkPhysicalDevice gpu,PFN_vkGetPhysicalDeviceProperties properties,
                     PFN_vkEnumerateDeviceExtensionProperties extensions,
-                    PFN_vkGetPhysicalDeviceFeatures2 features) noexcept {
+                    PFN_vkGetPhysicalDeviceFeatures2 features,Probe* probe=nullptr) noexcept {
     Info i{};
     try {
+        if(probe)probe->stage("vkGetPhysicalDeviceProperties");
         properties(gpu,&i.props);
         if(i.props.apiVersion<VK_API_VERSION_1_2){i.queried=true;return i;}
         uint32_t n=0;
-        if(extensions(gpu,nullptr,&n,nullptr)!=VK_SUCCESS || n>65536)return i;
+        if(probe)probe->stage("vkEnumerateDeviceExtensionProperties");
+        auto r=extensions(gpu,nullptr,&n,nullptr);
+        if(r!=VK_SUCCESS || n>65536){
+            if(probe){probe->result=r;probe->error=r!=VK_SUCCESS?"extension_count":"extension_limit";}
+            return i;
+        }
         std::vector<VkExtensionProperties> list(n+1);
-        if(extensions(gpu,nullptr,&n,list.data())!=VK_SUCCESS)return i;
+        r=extensions(gpu,nullptr,&n,list.data());
+        if(r!=VK_SUCCESS || n>list.size()){
+            if(probe){probe->result=r;probe->error="extension_list";}
+            return i;
+        }
         auto has=[&](const char* name){
             for(uint32_t k=0;k<n;k++)if(!std::strcmp(list[k].extensionName,name))return true;
             return false;
@@ -85,6 +101,7 @@ inline Info inspect(VkPhysicalDevice gpu,PFN_vkGetPhysicalDeviceProperties prope
         if(has("VK_KHR_acceleration_structure"))append(as);
         if(has("VK_KHR_ray_query"))append(rq);
         if(has("VK_NV_mesh_shader"))append(mesh);
+        if(probe)probe->stage("vkGetPhysicalDeviceFeatures2");
         features(gpu,&f);
         i.pipeline=rt.rayTracingPipeline;
         i.accel=as.accelerationStructure;
@@ -93,7 +110,7 @@ inline Info inspect(VkPhysicalDevice gpu,PFN_vkGetPhysicalDeviceProperties prope
         i.query=rq.rayQuery;
         i.mesh=mesh.meshShader;
         i.queried=true;
-    }catch(...){i.queried=false;}
+    }catch(...){i.queried=false;if(probe)probe->error="inspect_exception";}
     return i;
 }
 }
