@@ -4,7 +4,7 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**DoomPascal 0.5.8** is an experimental Vulkan mod for NVIDIA GeForce, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
+**DoomPascal 0.5.9** is an experimental Vulkan mod for NVIDIA GeForce, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
 
 I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6gb)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4gb)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100).
 
@@ -20,7 +20,7 @@ A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPasc
 
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check `status` for each GPU and the `loader_*` lines. If the Vulkan check fails, include `probe_stage`, `probe_reason` and any Vulkan error code in your report. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-058.txt`.
+3. If you see `preflight=blocked`, check `status` for each GPU and the `loader_*` lines. If the Vulkan check fails, include `probe_stage`, `probe_reason` and any Vulkan error code in your report. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-059.txt`.
 4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Reports are never sent automatically.
 
 If RT Off crashes before the first frame on Windows, also attach `last-session-off.json` from the same folder. Its `vulkan_startup` section lists recent calls, errors and calls that did not return before the log ended.
@@ -46,7 +46,7 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 ## Windows · Install and play
 
 1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
-2. Use **DoomPascal-0.5.8.zip**.
+2. Use **DoomPascal-0.5.9.zip**.
 3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
 4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
 5. Leave the console open while playing. The first launch can take several minutes.
@@ -85,6 +85,8 @@ If the selected folder matches the Steam installation, DoomPascal uses Steam jus
 ### Xbox Game Pass and Microsoft Store on Windows (experimental)
 
 Install the PC game locally and sign in to the Xbox app. Open DoomPascal and look for **Xbox / Microsoft Store** above the menu. If Steam was selected instead, press **4** and choose the Xbox game's `Content` folder. Press **1** to start.
+
+Windows can register DOOM on one drive and store the game on another. If the registered path contains no game files, DoomPascal checks `XboxGames` on local drives and matches `MicrosoftGame.config` to the registered package. For a custom library, select the game's `Content` folder with **4**. To check automatic detection without starting the game, run `.\DoomPascal.exe --xbox --check`.
 
 DoomPascal checks the package registered to your Windows account without reading the protected EXE. Windows handles the launch. The game may ignore startup options. The mod still needs to place two temporary Vulkan files in the game folder. If access is denied, leave Windows permissions unchanged and share the console error in Issues. Gameplay on this edition is unconfirmed.
 

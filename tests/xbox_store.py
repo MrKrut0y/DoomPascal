@@ -19,8 +19,8 @@ def reject(call,reason):
         assert reason in str(err),str(err)
     else:raise AssertionError(reason)
 
-def test(tmp):
-    game=tmp/'XboxGames/DOOM- The Dark Ages/Content'
+def test(tmp,split=False):
+    game=tmp/'D/XboxGames/DOOM- The Dark Ages/Content'
     (game/'base').mkdir(parents=True)
     for item in ('common.resources','core.resources'):(game/'base'/item).touch()
     exe=game/loc.EXE
@@ -72,10 +72,18 @@ def test(tmp):
         reject(lambda:loc.find('xbox'),x.AMBIGUOUS)
         apps.return_value=[app]
         paths.return_value=[tmp/'elsewhere']
-        reject(lambda:loc.selection(game),x.MISSING)
+        reject(lambda:loc.selection(game),x.CONTENT_MISSING)
         paths.return_value=[game.parent]
         packages.return_value=['Wrong_1.2.3.4_x64__3275kfvn8vcwc']
         reject(lambda:loc.find('xbox'),x.MISSING)
+        if split:
+            full='BethesdaSoftworks.ProjectTitan_1.13.71.0_x64_WW_3275kfvn8vcwc'
+            pkg=x.Package(full,app,game)
+            paths.return_value=[tmp/'C/Program Files/WindowsApps'/full]
+            mock(loc,'fixed_roots',return_value=[tmp/'C',tmp/'D'])
+            mock(x,'_family',return_value=x.FAMILY)
+            config.write_text('<Game><Identity Name="BethesdaSoftworks.ProjectTitan" Publisher="CN=Test" Version="1.13.71.0"/>'
+                              '<ExecutableList><Executable Name="DOOMTheDarkAges.exe" Id="Game"/></ExecutableList></Game>')
         packages.return_value=[full]
         mock(p,'busy',return_value=False)
         probe=mock(p.gpucheck,'check',return_value=(loader,'pascal',True))
@@ -116,7 +124,7 @@ def test(tmp):
             reject(play,x.BLOCKED)
         clean()
         with patch.object(p,'native_session',side_effect=lambda *a:None):
-            packages.return_value=[full.replace('1.2.3.4','2.0.0.0')]
+            packages.return_value=[full.replace('1.13.71.0' if split else '1.2.3.4','2.0.0.0')]
             reject(play,x.CHANGED)
         clean()
         packages.return_value=[full]
@@ -128,6 +136,7 @@ def test(tmp):
 if __name__=='__main__':
     before=Path.cwd()
     with tempfile.TemporaryDirectory() as d,redirect_stdout(io.StringIO()):
-        try:test(Path(d).resolve())
-        finally:os.chdir(before)
-    print('PASS Xbox: protected EXE, discovery, Steam priority, manual selection, 4 profiles, activation, registration and rollback')
+        for split in (False,True):
+            try:test(Path(d).resolve()/str(split),split)
+            finally:os.chdir(before)
+    print('PASS Xbox (classic + WW split): protected EXE, discovery, Steam priority, manual selection, 4 profiles, activation, registration and rollback')

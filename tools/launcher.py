@@ -1,4 +1,4 @@
-"""DoomPascal 0.5.8 console launcher for Windows."""
+"""DoomPascal 0.5.9 console launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt
@@ -38,6 +38,7 @@ MESSAGES = {
 
 ERRORS = {
     xbox.MISSING: 'Не найдена соответствующая установка Xbox / Microsoft Store. Войдите в приложение Xbox и проверьте установку DOOM.',
+    xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 4) или проверьте установку в Xbox.',
     xbox.CHANGED: 'Пакет Xbox изменился во время подготовки. Перезапустите DoomPascal.',
     xbox.AMBIGUOUS: 'Не удалось однозначно определить приложение DOOM в пакете Xbox.',
     xbox.ID_ERROR: 'Windows не удалось прочитать сведения о зарегистрированном пакете DOOM.',

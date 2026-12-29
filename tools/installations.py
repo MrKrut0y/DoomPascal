@@ -176,7 +176,8 @@ def selection(path):
 
 def nonsteam(game,mode='auto'):
     if game is None:return None,None
-    pkg=xbox.identify(game,required=valid_file(game/'MicrosoftGame.config'))
+    config=game/'MicrosoftGame.config'
+    pkg=xbox.identify(game,required=config.exists() or config.is_symlink())
     if pkg and mode=='direct':
         raise RuntimeError('Xbox installation detected. Use --xbox.')
     return pkg,game

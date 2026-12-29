@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""DoomPascal 0.5.8. Linux launcher and isolated Vulkan capability test."""
+"""DoomPascal 0.5.9. Linux launcher and isolated Vulkan capability test."""
 import ctypes as c
 import argparse, json, os, sys, subprocess
 from pathlib import Path
-VERSION='0.5.8'
+VERSION='0.5.9'
 LAYER='VK_LAYER_DOOMPASCAL_compat'
 ROOT=Path(__file__).resolve().parent
 U,P,S=c.c_uint32,c.c_void_p,c.c_char_p
