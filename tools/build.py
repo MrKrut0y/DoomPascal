@@ -82,7 +82,11 @@ for mode in selected:
                 if sym.name.decode() not in amd_wrapped|startup_registry.COMMANDS:assert sym.forwarder==b'vulkan-1_real.'+sym.name
                 else:assert sym.forwarder is None
         amd_build('amd.dll')
-        amd_build('off-native.dll','-DNATIVE_OFF=1')
+        names=[line.split('(',1)[1].split(',',1)[0] for line in (out/'startup.inc').read_text().splitlines()]
+        names.append('vkQueueSubmit2KHR')
+        assert len(names)<=80
+        Path('tools/freeze_apis.py').write_text('NAMES='+repr(names)+'\n', encoding='ascii')
+        run('g++',*flags,'-s','tests/freeze_probe.cpp','-o',out/'freeze_probe.exe')
         if '--lab-check' in sys.argv:
             run(sys.executable,'tests/amd_fixture.py')
             amd_build('lab-test.dll','-DAMD_LAB_FIXTURE=1')

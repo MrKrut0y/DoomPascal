@@ -7,7 +7,7 @@ from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
 import gpucheck, launcher_config, installations
-import pipeline_trace
+import pipeline_trace, freeze
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -183,7 +183,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
         setup=time.monotonic()-started
         notify('preloaded',loaded,round(setup,2))
         try:
-            with rtstats.session(tr.queue) as stats:
+            with rtstats.session(tr.queue) as stats, freeze.watch(stats,HOME):
                 return pump(launch,notify,hits,loaded,setup,stats)
         finally:
             if not busy():
@@ -271,9 +271,9 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-058.json'),payload)
+                    atomic(HOME/'evidence'/('last-freeze-lab1.json' if tr.raster else 'last-session-058.json'),payload)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
+                        notify('no_frame',str(HOME/'evidence'/'last-freeze-lab1.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
@@ -361,13 +361,14 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             return 'restored' if had_session else 'clean'
         demand(action in ('play','check'),'Invalid action')
         client,game=selection
-        demand(game is not None,'Game not found. Choose the game folder or use --game-dir.')
+        demand(game is not None,'Steam installation of DOOM not found.')
         package=client if isinstance(client,xbox.Package) else None
         direct=client is None
         if not direct and not package and action=='play':
             demand('steam.exe' in processes(),'Start Steam first.')
         print(('Xbox / Microsoft Store' if package else 'Direct' if direct else 'Steam')+' | '+str(game),flush=True)
         verified,profile,nvidia=probe()
+        demand(profile=='rt_off' and nvidia and not direct and not package,'Freeze Lab 1 requires Steam and NVIDIA Pascal / RT Off.')
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         flags=launch_flags(no_intro,profile=='native_rt')
         extra={}

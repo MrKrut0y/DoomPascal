@@ -193,79 +193,21 @@ def menu(args,check=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
-        'Start DOOM through Steam, Xbox / Microsoft Store or directly from a game folder.',
-        'Запуск DOOM через Steam, Xbox / Microsoft Store или напрямую из папки игры.'))
-    actions = parser.add_mutually_exclusive_group()
-    actions.add_argument('--diagnose',action='store_true',
-                         help=text('Check Vulkan and GPUs without Steam', 'Проверить Vulkan и видеокарты без Steam'))
-    actions.add_argument('--check', action='store_true',
-                         help=text('Check files only', 'Только проверить файлы'))
-    actions.add_argument('--restore', action='store_true',
-                         help=text('Restore files without launching', 'Восстановить файлы без запуска игры'))
-    parser.add_argument('--no-intro', action='store_true',
-                        help=text('Skip startup videos', 'Пропустить стартовые заставки'))
-    rt=parser.add_mutually_exclusive_group()
-    rt.add_argument('--rt-off',action='store_true',
-                    help=text('Skip Vulkan ray tracing commands', 'Пропускать команды трассировки Vulkan'))
-    rt.add_argument('--rt-baseline',action='store_true',
-                        help=text('Compare with unchanged native RT shaders','Сравнить с исходными RT-шейдерами'))
-    source=parser.add_mutually_exclusive_group()
-    source.add_argument('--game-dir',type=Path,metavar='PATH',
-                        help=text('Select a game folder for this run','Выбрать папку игры на один запуск'))
-    source.add_argument('--direct',action='store_true',help=text('Direct launch outside Steam and Xbox','Прямой запуск вне Steam и Xbox'))
-    source.add_argument('--xbox',action='store_true',help=text('Use the registered Xbox / Microsoft Store game','Использовать зарегистрированную версию Xbox / Microsoft Store'))
-    source.add_argument('--steam',action='store_true',help=text('Use Steam for this run','Разовый запуск через Steam'))
-    actions.add_argument('--disable-updates',action='store_true',
-                         help=text('Disable update checks until re-enabled','Отключить проверку обновлений'))
-    actions.add_argument('--enable-updates',action='store_true',
-                         help=text('Enable update checks in the menu','Включить проверку обновлений в меню'))
-    args = parser.parse_args()
-    if args.disable_updates or args.enable_updates:
-        if len(sys.argv)!=2:
-            parser.error('Update settings must be used alone')
-        try:
-            updates.set_enabled(pascal.HOME,args.enable_updates)
-        except OSError as exc:
-            print(exc)
-            return 1
-        print(text('Update checks enabled.', 'Проверка обновлений включена.') if args.enable_updates
-              else text('Update checks disabled.', 'Проверка обновлений отключена.'))
-        return 0
-    if (args.game_dir or args.steam or args.direct or args.xbox) and (args.diagnose or args.restore):
-        parser.error('Game folder options require --check or play')
-    if args.rt_off and args.restore:parser.error('--rt-off cannot be used with --restore')
-    if args.rt_baseline and (args.restore or args.diagnose):
-        parser.error('--rt-baseline requires --check or play')
-    if args.diagnose and args.no_intro:
-        parser.error('--diagnose must be used alone')
-    if args.restore and args.no_intro:
-        parser.error('--restore must be used alone')
-    action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
-    interactive=not sys.argv[1:] and sys.stdin.isatty()
-    options={}
-    if interactive:
-        try:
-            check=updates.Check(pascal.HOME,pascal.gpucheck.VERSION)
-            check.start()
-            selection=menu(args,check)
-        except (KeyboardInterrupt, EOFError):
-            return 0
-        if not selection:
-            return 0
-        options['selection']=selection
-    elif args.direct or args.steam or args.xbox:
-        options['mode']='xbox' if args.xbox else 'direct' if args.direct else 'steam'
+    parser=argparse.ArgumentParser(allow_abbrev=False)
+    actions=parser.add_mutually_exclusive_group()
+    for flag in ('diagnose','restore','check'):
+        actions.add_argument('--'+flag,action='store_true')
+    args=parser.parse_args()
+    action='diagnose' if args.diagnose else 'restore' if args.restore else 'check' if args.check else 'play'
+    print('DoomPascal | Freeze Lab 1 | 0.5.8 | Steam | RT Off',flush=True)
     if action=='play':
-        options['confirm']=confirm_build
-        print(text('Keep this console open until the game exits and the original files are restored.',
-                   'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
+        print(text('Keep this window open until restoration finishes.',
+                   'Не закрывайте окно до восстановления файлов игры.'),flush=True)
+        try:
+            if input(text('Enter to start, 0 to exit: ','Enter для запуска, 0 для выхода: ')).strip():return 0
+        except (KeyboardInterrupt,EOFError):return 0
     try:
-        if args.game_dir:
-            options['selection']=installations.selection(args.game_dir.absolute())
-        report(pascal.run(action, report, no_intro=args.no_intro, baseline=args.rt_baseline,
-                          off=args.rt_off, **options))
+        report(pascal.run(action,report,no_intro=True,off=True,mode='steam'))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason
@@ -274,7 +216,7 @@ def main():
             message = message.replace('Vulkan check timed out: ', 'Истекло время проверки Vulkan на этапе ')
         if RU and isinstance(exc, pascal.launcher_config.ConfigError):
             message = 'launcher.cfg: ' + exc.ru
-        command = 'DoomPascal.exe'
+        command = 'DoomPascal-Freeze.exe'
         print('\n' + message.replace('DoomPascal.exe', command), flush=True)
         if pascal.STATE.exists():
             print(text(f'After closing the game, run {command} --restore.',
@@ -286,7 +228,8 @@ def main():
                 pass
         return 1
     if action == 'play' and sys.stdout.isatty():
-        time.sleep(3)
+        try:input(text('Press Enter to close.', 'Нажмите Enter для выхода.'))
+        except (KeyboardInterrupt,EOFError):pass
     return 0
 
 

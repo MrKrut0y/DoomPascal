@@ -734,7 +734,7 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    return redirect(n,freeze::Alias<false>::route(n,fn));
 #else
     return redirect(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn)));
 #endif
@@ -742,7 +742,7 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    return redirect(n,freeze::Alias<true>::route(n,fn));
 #else
     return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
 #endif

@@ -1,5 +1,7 @@
 **English** · [Русский](README.ru.md)
 
+**Freeze Lab 1** · Steam, Windows x64, GTX 1080. Diagnostic build for random freezes. [Test instructions](Freeze-Lab-1.md)
+
 # DoomPascal — DOOM: The Dark Ages
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.

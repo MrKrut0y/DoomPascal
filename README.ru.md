@@ -1,5 +1,7 @@
 [English](README.md) · **Русский**
 
+**Freeze Lab 1** · Steam, Windows x64, GTX 1080. Диагностическая сборка для поиска причин случайных зависаний. [Инструкция по проверке](Freeze-Lab-1.ru.md)
+
 # DoomPascal — DOOM: The Dark Ages
 
 > Пока кто-то запускает DOOM на тесте на беременность. Я запустил DOOM: The Dark Ages на GTX 1080 Ti.
