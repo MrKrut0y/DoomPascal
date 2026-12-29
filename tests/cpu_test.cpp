@@ -12,6 +12,16 @@ using TestVec=std::array<uint32_t,8>;
 // On AVX-only hardware the test executes the real AVX2 instruction and faults there.
 extern "C" char marker,comparison,fmarker,fcompare[];
 extern "C" char chain_marker,chain_first[],chain_end[];
+extern "C" char mix_marker,mix_first[];
+extern "C" void run_mix(const TestVec*,TestVec*,int);
+asm(".text\nrun_mix:\n"
+    "vmovdqu (%rcx),%ymm3\nvmovdqu 32(%rcx),%ymm4\nvmovdqu 64(%rcx),%ymm2\n"
+    "test %r8d,%r8d\njz mix_first\n"
+    "mix_marker: ud2\n"
+    "mix_first: vfmadd231ps %xmm2,%xmm4,%xmm3\n"
+    "vmovaps %xmm3,%xmm0\nvshufps $27,%xmm0,%xmm0,%xmm0\n"
+    "vfmadd231ps %xmm2,%xmm4,%xmm0\n"
+    "vmovdqu %ymm0,(%rdx)\nvzeroupper\nret\n");
 extern "C" void run_chain(const TestVec*,TestVec*,int);
 asm(".text\nrun_chain:\n"
     "vmovdqu 32(%rcx),%ymm3\nvmovdqu 64(%rcx),%ymm4\n"
@@ -40,13 +50,13 @@ asm(".text\nrun_compare:\n"
 static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
     auto addr=p->ExceptionRecord->ExceptionAddress;
     if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
-       (addr!=&marker && addr!=&fmarker && addr!=&chain_marker))return EXCEPTION_CONTINUE_SEARCH;
+       (addr!=&marker && addr!=&fmarker && addr!=&chain_marker && addr!=&mix_marker))return EXCEPTION_CONTINUE_SEARCH;
     auto record=*p->ExceptionRecord;
-    record.ExceptionAddress=addr==&marker?&comparison:addr==&chain_marker?chain_first:fcompare;
+    record.ExceptionAddress=addr==&marker?&comparison:addr==&chain_marker?chain_first:addr==&mix_marker?mix_first:fcompare;
     EXCEPTION_POINTERS test{&record,p->ContextRecord};
     test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(record.ExceptionAddress);
     LONG result=cpu_lab::on_fault(&test);
-    if(result!=EXCEPTION_CONTINUE_EXECUTION)test.ContextRecord->Rip+=addr==&marker?4:6;
+    if(result!=EXCEPTION_CONTINUE_EXECUTION)std::abort();
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -154,18 +164,34 @@ int main(){
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
     static_assert(field_count==274);
     if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
-       !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples] || !stats[rechecks]){
+       !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples]){
         std::puts("FAIL instruction cache or timing coverage");return 9;
+    }
+    const auto prior=stats[exceptions],saved=stats[batched];
+    auto t0=std::chrono::steady_clock::now();
+    for(unsigned t=0;t<4096;++t){
+        for(unsigned j=0;j<4;++j)data[0].at(j)=0x3f800000+j*0x100000;
+        run_mix(data,&output,hf);
+        for(unsigned j=0;j<8;++j){
+            auto expected=j<4?0x41100000u+((3-j)<<17):0u;
+            if(output[j]!=expected){std::printf("FAIL mixed chain lane %u\\n",j);return 10;}
+        }
+    }
+    auto operation_us=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-t0).count()/8192;
+    if(stats[batched]-saved!=4096 || stats[exceptions]-prior!=4096 ||
+       !stats[packed_samples] || !stats[gap_samples] || stats[unknown] || stats[bad_context]){
+        std::puts("FAIL packed FMA / mixed chain coverage");return 11;
     }
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
     std::printf("PASS VFMADD213PS memory exceptions=%lld incorrect=0, FMA3 hardware=%s\n",count_before,hf?"yes (test marker)":"no (real fault)");
-    std::printf("PASS FMA3 chains: %lld exceptions avoided; synthetic us/op single=%.3f grouped=%.3f\n",stats[batched],single,grouped);
+    std::printf("PASS FMA3 chains: %lld exceptions avoided; synthetic us/op single=%.3f grouped=%.3f\n",saved,single,grouped);
     LARGE_INTEGER freq{};QueryPerformanceFrequency(&freq);
     double us=1.e6/freq.QuadPart;
-    std::printf("PASS cache: %lld/%lld hits; lookup us cached=%.3f rechecked=%.3f\n",
-        stats[cache_hits],stats[exceptions],us*stats[hot_lookup_ticks]/stats[hot_samples],
-        us*stats[recheck_ticks]/stats[rechecks]);
+    std::printf("PASS cache: %lld/%lld hits; mean hit lookup %.3f us\n",
+        stats[cache_hits],stats[exceptions],us*stats[hot_lookup_ticks]/stats[hot_samples]);
+    std::printf("PASS VFMADD231PS: 4096 mixed chains, %.3f us/op, sampled fast=%lld grouped across gaps=%lld\n",
+        operation_us,stats[packed_samples],stats[gap_samples]);
     return 0;
 }

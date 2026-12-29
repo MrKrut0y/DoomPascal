@@ -1,15 +1,17 @@
 #pragma once
-// CPU Lab 4. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 5. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
 #include <cstring>
 #include "vector_apply.hpp"
 #include "cpu_cache.hpp"
+#include "packed_fma.hpp"
+#include "register_gap.hpp"
 namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
-    peak_ticks, slow_samples, rechecks, recheck_ticks, form_base, field_count=form_base+240 };
+    peak_ticks, slow_samples, packed_samples, gap_samples, form_base, field_count=form_base+240 };
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline LONG64 stamp() noexcept {
@@ -19,7 +21,7 @@ inline LONG64 stamp() noexcept {
 }
 struct Sample {
     LONG64 reads=0,math=0;
-    unsigned count=0;
+    unsigned count=0,packed=0,gaps=0;
     unsigned char forms[16];
     void record(const Op& o) noexcept {
         // 3 operand orders, 10 opcodes, float/double, register/memory, XMM/YMM.
@@ -28,7 +30,9 @@ struct Sample {
             forms[count++]=static_cast<unsigned char>(id*8+4*o.wide+2*o.memory+(o.width==32));
     }
 };
-inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr) noexcept {
+// Only reuse the AVX state pointer during this one exception.
+struct ChainState { M128A* high=nullptr; };
+inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* chain=nullptr) noexcept {
     constexpr DWORD basic=CONTEXT_INTEGER|CONTEXT_CONTROL;
     if ((c.ContextFlags&basic)!=basic || o.kind==Kind::invalid) return false;
     if (o.kind==Kind::bmi || o.kind==Kind::movbe){
@@ -39,15 +43,18 @@ inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr) noexcept {
         return true;
     }
     constexpr DWORD need=CONTEXT_FLOATING_POINT|0x40;
-    DWORD64 mask=0;
-    DWORD n=0;
-    if ((c.ContextFlags&need)!=need || !GetXStateFeaturesMask(&c,&mask)) return false;
-    auto high=static_cast<M128A*>(LocateXStateFeature(&c,XSTATE_AVX,&n));
-    if (!high || n<16*sizeof(M128A)) return false;
+    DWORD64 mask=XSTATE_MASK_AVX;
+    auto high=chain?chain->high:nullptr;
+    if(!high){
+        DWORD n=0;
+        if ((c.ContextFlags&need)!=need || !GetXStateFeaturesMask(&c,&mask)) return false;
+        high=static_cast<M128A*>(LocateXStateFeature(&c,XSTATE_AVX,&n));
+        if (!high || n<16*sizeof(M128A)) return false;
+    }
     auto read=[&](unsigned id){
         Vec value{};
         std::memcpy(value.v,c.FltSave.XmmRegisters+id,16);
-        if(mask&XSTATE_MASK_AVX)std::memcpy(value.v+16,high+id,16);
+        if((mask&XSTATE_MASK_AVX) && (o.kind!=Kind::fma || o.width==32))std::memcpy(value.v+16,high+id,16);
         return value;
     };
     Vec a=read(o.lhs),out=read(o.dst),b{};
@@ -73,7 +80,9 @@ inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr) noexcept {
             // Preserve caller rounding mode, DAZ and FTZ. Decline unmasked FP traps.
             if((csr&0x1f80)!=0x1f80)return false;
             auto before=sample?stamp():0;
-            if(o.wide)muladd<uint64_t>(o,out,a,b,csr);
+            if(o.code==0xb8 && o.width==16 && !o.wide && packed231(out,a,b,csr)){
+                if(sample)++sample->packed;
+            }else if(o.wide)muladd<uint64_t>(o,out,a,b,csr);
             else muladd<uint32_t>(o,out,a,b,csr);
             if(sample){sample->math+=stamp()-before;sample->record(o);}
         }else if(o.map==1 && o.code==0xd7){
@@ -102,6 +111,7 @@ inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr) noexcept {
     }
     std::memcpy(c.FltSave.XmmRegisters+dest,out.v,16);
     std::memcpy(high+dest,out.v+16,16);
+    if(chain)chain->high=high;
     c.MxCsr=c.FltSave.MxCsr=csr;
     c.Rip+=o.size;
     return true;
@@ -115,22 +125,35 @@ inline State detect() noexcept {
 inline volatile LONG64* counters=nullptr;
 inline HMODULE image=nullptr;
 inline PVOID registration=nullptr;
-// Continue only over consecutive FMA3 instructions in the same executable
-// region on CPUs with no FMA3. Stop at any other instruction. No code writes.
+// Group only FMA3 on processors that lack it. Look ahead across a small
+// register-only gap only when the following register FMA is fully decoded.
 inline bool batch_fma=false;
-inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr) noexcept {
+inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
+                         ChainState* chain=nullptr) noexcept {
     if(!batch_fma || (c.EFlags&0x100) ||
        ((c.ContextFlags&CONTEXT_DEBUG_REGISTERS)==CONTEXT_DEBUG_REGISTERS && (c.Dr7&255)))return 0;
     unsigned extra=0;
     while(extra<15 && available>=5){
         auto p=reinterpret_cast<const unsigned char*>(c.Rip);
+        GapOp gap[2];
+        unsigned n=0,skip=0;
+        while(n<2 && chain && chain->high && available-skip>=9 &&
+              decode_gap(p+skip,available-skip,gap[n])){
+            skip+=gap[n++].size;
+        }
+        if(available-skip<5)break;
+        p+=skip;
         if(p[0]!=0xc4 || (p[1]&31)!=2 || (p[2]&3)!=1 ||
            p[3]<0x96 || p[3]>0xbf || (p[3]&15)<6)break;
         Op next{};
-        if(!decode(p,available>15?15:unsigned(available),next) ||
-           next.kind!=Kind::fma || !apply(c,next,sample))break;
+        size_t left=available-skip;
+        if(!decode(p,left>15?15:unsigned(left),next) || next.kind!=Kind::fma ||
+           (n && next.memory))break;
+        for(unsigned i=0;i<n;++i)run_gap(c,chain->high,gap[i]);
+        if(!apply(c,next,sample,chain))break;
+        if(sample && n)++sample->gaps;
         ++extra;
-        available-=next.size;
+        available=left-next.size;
     }
     return extra;
 }
@@ -140,8 +163,8 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     if(e.ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION || e.ExceptionFlags!=0 ||
        c.Rip!=reinterpret_cast<uintptr_t>(e.ExceptionAddress)) return EXCEPTION_CONTINUE_SEARCH;
     auto p=reinterpret_cast<const unsigned char*>(e.ExceptionAddress);
-    // Disperse samples across instruction patterns. Recheck a small subset of
-    // hits through the original validation path to measure it on the actual EXE.
+    // Sample normal work only. Lab 4 included deliberately forced cache misses
+    // in the timing sample, disproportionately inflating handler time.
     const auto ordinal=uint64_t(InterlockedIncrement64(counters+exceptions));
     const auto pick=(ordinal*0x9e3779b97f4a7c15ULL)>>53;
     const bool measure=pick<32;
@@ -149,8 +172,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     Sample details;
     auto sample=measure?&details:nullptr;
     auto cached=lookup(p,image);
-    const bool recheck=cached && pick==0;
-    const bool hit=cached && !recheck;
+    const bool hit=cached!=nullptr;
     size_t left=page_left(c.Rip);
     unsigned size=0;
     unsigned char bytes[15]{};
@@ -165,7 +187,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         size=left>15?15:unsigned(left);
         std::memcpy(bytes,p,size);
         if(decode(bytes,size,decoded)){
-            if(!recheck)remember(p,image,region.Protect,bytes,decoded);
+            remember(p,image,region.Protect,bytes,decoded);
             cached=&decoded;
         }else cached=nullptr;
     }
@@ -186,13 +208,14 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     }
     const auto& op=*cached;
     const LONG64 after_lookup=measure?stamp():0;
-    if(!apply(c,op,sample)){
+    ChainState chain;
+    if(!apply(c,op,sample,&chain)){
         InterlockedIncrement64(counters+bad_context);
         return EXCEPTION_CONTINUE_SEARCH;
     }
     const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
         op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
-    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample) : 0;
+    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample,&chain) : 0;
     if(extra)InterlockedExchangeAdd64(counters+batched,extra);
     InterlockedExchangeAdd64(counters+category,1+extra);
     if(hit)InterlockedIncrement64(counters+cache_hits);
@@ -208,10 +231,8 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
                 InterlockedIncrement64(counters+hot_samples);
                 InterlockedExchangeAdd64(counters+hot_lookup_ticks,find_time);
             }
-            if(recheck){
-                InterlockedIncrement64(counters+rechecks);
-                InterlockedExchangeAdd64(counters+recheck_ticks,find_time);
-            }
+            if(details.packed)InterlockedExchangeAdd64(counters+packed_samples,details.packed);
+            if(details.gaps)InterlockedExchangeAdd64(counters+gap_samples,details.gaps);
             auto maximum=InterlockedCompareExchange64(counters+peak_ticks,0,0);
             while(maximum<elapsed){
                 auto prior=InterlockedCompareExchange64(counters+peak_ticks,elapsed,maximum);

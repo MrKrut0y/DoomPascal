@@ -77,7 +77,7 @@ def test(folder):
     # observes a running game and must still retain the early-exit warning.
     import pascal
     pascal.HOME=queue.parent.parent
-    assert (pascal.HOME/'evidence/cpu-lab-4.json').is_file()
+    assert (pascal.HOME/'evidence/cpu-lab-5.json').is_file()
     pascal.tr.queue=queue
     pascal.tr.select('rt_off')
     pascal.busy=lambda:False
@@ -93,7 +93,7 @@ def test(folder):
             assert 'Direct launch ended early' in str(exc)
         else:
             raise AssertionError('Missing early exit warning')
-    raw=(pascal.HOME/'evidence/last-session-lab4-off.json').read_text()
+    raw=(pascal.HOME/'evidence/last-session-lab5-off.json').read_text()
     data=json.loads(raw)['graphics_pipelines']
     assert data['started']==5 and data['returned']==3
     assert data['rejected']==data['failed']==data['other_results']==data['successful']==1
@@ -117,7 +117,7 @@ def test(folder):
                 assert 'Direct launch ended early' in str(exc)
             else:
                 raise AssertionError('Missing startup exit warning')
-        raw=(pascal.HOME/'evidence/last-session-lab4-off.json').read_text()
+        raw=(pascal.HOME/'evidence/last-session-lab5-off.json').read_text()
         result=json.loads(raw)
         assert result['graphics_pipelines']['started']==0
         trace=result['vulkan_startup']

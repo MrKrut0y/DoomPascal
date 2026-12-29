@@ -29,6 +29,17 @@ for w in ['','d']:
             add(f'{op} r10{w},{r},r11{w}',0x841 if op=='bextr' else 0x8c1 if op=='bzhi' else 0x8d5)
         add(f'andn r10{w},r11{w},{r}',0x8c1)
 for w in ['','d','w']:add(f'movbe r10{w},[rcx+rax*2+8]')
+start_gaps=len(cases)
+for gap in ('vmovaps xmm2,xmm3','vmovups xmm4,xmm3','vmovdqa xmm4,xmm3',
+            'vmovdqu xmm3,xmm4','vshufps xmm2,xmm3,xmm4,147','vpshufd xmm4,xmm3,177',
+            'vpermilps xmm3,xmm2,27','vxorps xmm2,xmm2,xmm4',
+            'vmovaps xmm4,xmm3; vshufps xmm3,xmm4,xmm2,87'):
+    add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
+end_gaps=len(cases)
+for gap in ('nop','vaddps xmm2,xmm3,xmm4','vmovaps xmm3,xmm2; vmovaps xmm4,xmm3; vmovaps xmm2,xmm3',
+            'vmovups xmm4,[rcx]','vxorps ymm2,ymm3,ymm4','vmovaps xmm3,xmm2; nop'):
+    add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
+add('vfmadd231ps xmm3,xmm4,xmm2; vmovaps xmm3,xmm2; vfmadd231ps xmm3,xmm4,[rcx]')
 body=r'''
 #define WIN32_LEAN_AND_MEAN
 #include "../src/cpu_lab.hpp"
@@ -57,6 +68,7 @@ extern "C" char f{i},op{i};
 asm(R"(
 .text
 .intel_syntax noprefix
+.p2align 7
 t{i}:
 vmovdqu ymm2,[rcx]
 vmovdqu ymm3,[rcx+32]
@@ -90,7 +102,7 @@ int main(){
     !__builtin_cpu_supports("bmi2")||!__builtin_cpu_supports("bmi")||
     !__builtin_cpu_supports("movbe"))return 2;
  LONG64 stats[cpu_lab::field_count]{};
- cpu_lab::image=GetModuleHandleW(nullptr);cpu_lab::counters=stats;
+ cpu_lab::batch_fma=true; cpu_lab::image=GetModuleHandleW(nullptr);cpu_lab::counters=stats;
  auto h=AddVectoredExceptionHandler(1,test);if(!h)return 2;
  std::mt19937 g(3470);
  unsigned total=0;
@@ -109,7 +121,12 @@ int main(){
         if(strstr(t.name,"gather"))for(int k=0;k<8;k++)src[k]&=31;
         if(strstr(t.name,"vps") && j%2==0){src[0]=j%32;src[1]=0;}
         t.fn(src,a,0);
+        auto before=stats[cpu_lab::batched];
         t.fn(src,b,1);
+        auto index=&t-trials;
+        if(stats[cpu_lab::batched]-before!=(index>=START_GAPS && index<END_GAPS)){
+            std::printf("Unexpected grouping: %s\n",t.name);return 4;
+        }
         if(std::memcmp(a,b,104)||((a[26]^b[26])&t.flags)){
            std::printf("Mismatch %s case %d\n",t.name,j);
            for(int k=0;k<40;k+=4)std::printf("src %d %x %x %x %x\n",k,src[k],src[k+1],src[k+2],src[k+3]);
@@ -124,6 +141,6 @@ int main(){
 }
 '''
 src=Path('build/parity.cpp')
-src.write_text(body)
+src.write_text(body.replace('START_GAPS',str(start_gaps)).replace('END_GAPS',str(end_gaps)))
 subprocess.run(['g++','-std=c++17','-static','-mno-avx','-O2',src,'-o','build/parity.exe'],check=True)
 subprocess.run([Path('build/parity.exe').absolute()],check=True)

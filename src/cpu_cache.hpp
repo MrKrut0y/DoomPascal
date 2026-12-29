@@ -13,17 +13,18 @@ struct Site {
     unsigned char bytes[15]{};
 };
 static_assert(std::atomic<uintptr_t>::is_always_lock_free);
-inline Site sites[4096]{};
+constexpr unsigned site_count=16384;
+inline Site sites[site_count]{};
 inline unsigned bucket(uintptr_t key) noexcept {
-    return unsigned(((key^(key>>16))*0x9e3779b1u)>>20)&4095;
+    return unsigned(((key^(key>>16))*0x9e3779b1u)>>18)&(site_count-1);
 }
 inline unsigned page_left(uintptr_t key) noexcept {return 4096-(key&4095);}
 inline const Op* lookup(const unsigned char* p,HMODULE owner) noexcept {
     auto key=uintptr_t(p);
     if(!owner || key<=1)return nullptr;
     unsigned base=bucket(key);
-    for(unsigned j=0;j<4;++j){
-        auto& site=sites[(base+j)&4095];
+    for(unsigned j=0;j<8;++j){
+        auto& site=sites[(base+j)&(site_count-1)];
         auto found=site.key.load(std::memory_order_acquire);
         if(!found)break;
         if(found==key){
@@ -39,8 +40,8 @@ inline void remember(const unsigned char* p,HMODULE owner,DWORD protection,
     if(key<=1 || !owner || protection!=PAGE_EXECUTE_READ ||
        op.size<4 || op.size>15 || op.size>page_left(key))return;
     unsigned base=bucket(key);
-    for(unsigned j=0;j<4;++j){
-        auto& site=sites[(base+j)&4095];
+    for(unsigned j=0;j<8;++j){
+        auto& site=sites[(base+j)&(site_count-1)];
         uintptr_t empty=0;
         if(site.key.compare_exchange_strong(empty,1,std::memory_order_relaxed)){
             site.owner=owner;site.op=op;

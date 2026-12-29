@@ -42,6 +42,8 @@ class Session:
         self.view=view
         self.started=time.monotonic()
         self.history=[]
+        self.window=None
+        self.slow=[]
         self.low_mb=None
         freq=ctypes.c_int64()
         self.frequency=freq.value if ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(freq)) else 0
@@ -57,14 +59,15 @@ class Session:
         state,handled,unknown,invalid,fma,avx2,bmi,movbe=result[:8]
         calls,extra,sampled,ticks=result[20:24]
         mean=round(ticks*1e6/(self.frequency*sampled),3) if sampled and self.frequency else None
-        hits,look,read,math,hot,hot_ticks,peak,slow,checks,check_ticks=result[24:34]
+        hits,look,read,math,hot,hot_ticks,peak,slow,packed,gaps=result[24:34]
         def micro(total,n=sampled):
             return round(total*1e6/(self.frequency*n),3) if n and self.frequency else None
         sections=dict(lookup=micro(look),operand_read=micro(read),fma_math=micro(math),
                       other=micro(max(0,ticks-look-read-math)))
         fast=dict(hits=hits,hit_percent=round(100*hits/calls,2) if calls else None,
                   hit_samples=hot,mean_hit_lookup_us=micro(hot_ticks,hot),
-                  rechecks=checks,mean_recheck_lookup_us=micro(check_ticks,checks))
+                  miss_samples=max(0,sampled-hot),
+                  mean_miss_lookup_us=micro(max(0,look-hot_ticks),max(0,sampled-hot)))
         forms=sorted(((fma_name(i),v) for i,v in enumerate(result[34:]) if v),
                      key=lambda row:-row[1])
         samples=[]
@@ -82,6 +85,8 @@ class Session:
                     handler_samples=sampled,mean_sampled_handler_us=mean,
                     mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
                     samples_over_100us=slow,decode_cache=fast,
+                    sampled_packed_fma=packed,sampled_fma_after_register_gap=gaps,
+                    sampled_fma_total=sum(result[34:]),
                     top_sampled_fma_forms=dict(forms[:10]))
 
     def save_cpu(self,queue,final=False):
@@ -95,22 +100,23 @@ class Session:
                    presents=report['present_calls'],exceptions=report['exception_calls'],
                    fma3=report['emulated_fma3'],avoided=report['avoided_fma_exceptions'],
                    available_ram_mb=free,cache_hits=report['decode_cache']['hits'],
-                   timed=report['handler_samples'],handler_mean_us=report['mean_sampled_handler_us'])
+                   timed=report['handler_samples'],handler_mean_us=report['mean_sampled_handler_us'],
+                   packed=report['sampled_packed_fma'],gaps=report['sampled_fma_after_register_gap'])
         self.history.append(point)
         self.history=self.history[-60:]
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
-                      recent_samples=self.history)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-4.json'
+                      recent_samples=self.history,slow_present_windows=self.slow)
+        dest=queue.parent.parent/'evidence'/'cpu-lab-5.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 4 report could not be saved.',flush=True)
+            if final:print('CPU Lab 5 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 4',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 5',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
@@ -118,7 +124,29 @@ class Session:
                   '| cache hits:',report['decode_cache']['hits'],flush=True)
         if final:print(dest.absolute(),flush=True)
 
+    def track_window(self,elapsed):
+        # Use the existing polling loop. Never sample or record audio.
+        if self.window is not None and elapsed-self.window[0]<1:return
+        present=self.presents()
+        if not present:return
+        cpu=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
+        now=(elapsed,present,cpu[20],cpu[24],cpu[21])
+        if self.window is not None:
+            previous=self.window
+            dt=elapsed-previous[0]
+            count=present-previous[1]
+            if dt<=3 and count>=0:
+                row=dict(end_seconds=round(elapsed,3),seconds=round(dt,3),
+                         presents=count,exceptions=now[2]-previous[2],
+                         hits=now[3]-previous[3],avoided=now[4]-previous[4],
+                         available_ram_mb=available_mb())
+                self.slow.append(row)
+                self.slow.sort(key=lambda w:(w['presents']/w['seconds'],-w['end_seconds']))
+                del self.slow[12:]
+        self.window=now
+
     def progress(self,queue,elapsed):
+        self.track_window(elapsed)
         if elapsed>=getattr(self,'next_report',0):
             self.next_report=elapsed+10
             self.save_cpu(queue)

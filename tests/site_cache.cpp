@@ -5,7 +5,7 @@
 #include <thread>
 #include <vector>
 using namespace cpu_lab;
-alignas(4096) static unsigned char fixture[128*1024]{};
+alignas(4096) static unsigned char fixture[512*1024]{};
 static const unsigned char bytes[]={0xc4,0xe2,0x59,0xa8,0x1c,0x01};
 int main(){
     auto owner=GetModuleHandleW(nullptr);
@@ -34,14 +34,14 @@ int main(){
         }
     });
     for(auto& t:threads)t.join();
-    for(unsigned j=0;j<16384;++j){
+    for(unsigned j=0;j<65536;++j){
         auto q=p+j*8;
         if(j==511 || (j>=1 && j<1024))continue;
         memcpy(q,bytes,6);remember(q,owner,PAGE_EXECUTE_READ,bytes,op);
     }
     assert(lookup(p,owner));
     unsigned misses=0;
-    for(unsigned j=1024;j<16384;++j)if(!lookup(p+j*8,owner))++misses;
+    for(unsigned j=1024;j<65536;++j)if(!lookup(p+j*8,owner))++misses;
     assert(misses>10000);
     std::puts("PASS changed bytes, image, protections, page end, eight concurrent threads, saturation");
 }

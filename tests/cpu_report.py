@@ -6,14 +6,14 @@ import rtstats
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
-    dest=Path(tmp)/'evidence/cpu-lab-4.json'
+    dest=Path(tmp)/'evidence/cpu-lab-5.json'
     with rtstats.session(queue) as s:
         f=ctypes.c_int64()
         assert ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
         words=[3,5,0,0,1200,5,0,0]+[0]*12+[310,900,5,f.value//1000]
         assert len({rtstats.fma_name(i) for i in range(240)})==240
         words+=[300,f.value//2000,f.value//10000,f.value//5000,4,f.value//10000,
-                f.value//2500,2,1,f.value//2500]+[0]*240
+                f.value//2500,2,37,11]+[0]*240
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)
@@ -26,12 +26,22 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         assert abs(d['mean_sampled_handler_us']-200)<1 and len(d['recent_samples'])==1
         assert d['decode_cache']['hits']==300 and d['decode_cache']['hit_percent']==96.77
         assert abs(d['decode_cache']['mean_hit_lookup_us']-25)<1
+        assert d['sampled_packed_fma']==37 and d['sampled_fma_after_register_gap']==11
+        assert d['sampled_fma_total']==54 and 'rechecks' not in d['decode_cache']
+        assert abs(d['decode_cache']['mean_miss_lookup_us']-400)<1
         assert abs(d['mean_stage_us']['lookup']-100)<1
         assert abs(d['mean_stage_us']['fma_math']-40)<1
         assert abs(d['peak_handler_us']-400)<1 and d['samples_over_100us']==2
         assert d['top_sampled_fma_forms']=={'VFMADD213PS xmm mem':42,'VFNMSUB231SD xmm reg':12}
-        s.progress(queue,11)
+        import struct
+        for i in range(15):
+            struct.pack_into('<Q',s.view,8,100+i*i)
+            s.track_window(10+i)
+        s.track_window(25)
+        assert len(s.slow)==12 and s.slow[0]['presents']==0 and s.slow[1]['presents']==1
+        s.progress(queue,26)
     d=json.loads(dest.read_text())
     assert d['phase']=='finished' and len(d['recent_samples'])==3
+    assert len(d['slow_present_windows'])==12
     assert d['min_available_ram_mb']==min(i['available_ram_mb'] for i in d['recent_samples'])
     print('PASS sampled timing, counter offsets, refresh, available RAM and final history')
