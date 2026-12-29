@@ -28,12 +28,33 @@ static bool processIs(const wchar_t *name) {
     return base && !_wcsicmp(base+1,name);
 }
 static bool launcher(){return processIs(L"idTechLauncher.exe");}
+#if defined(PORTABLE) && COLLECT
+// Gaming Services can consume activation arguments. Only the installed DOOM
+// package may use the argument-free path during an active Xbox session.
+static bool xboxSession(){
+    using Family=LONG(WINAPI*)(UINT32*,PWSTR);
+    auto family=reinterpret_cast<Family>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"),"GetCurrentPackageFamilyName"));
+    wchar_t name[128]{};
+    UINT32 size=128;
+    if(!family || family(&size,name)!=ERROR_SUCCESS ||
+       _wcsicmp(name,L"BethesdaSoftworks.ProjectTitan_3275kfvn8vcwc"))return false;
+    HANDLE session=OpenEventW(SYNCHRONIZE,FALSE,L"Local\\DoomPascal-Xbox-ProjectTitan");
+    if(!session)return false;
+    bool active=WaitForSingleObject(session,0)==WAIT_OBJECT_0;
+    CloseHandle(session);
+    return active;
+}
+#endif
 static bool capture(){
 #ifdef AMD_LAB_FIXTURE
     return processIs(L"AMD-Lab-Check.exe");
 #endif
     static const bool active=CAPTURE && processIs(L"DOOMTheDarkAges.exe") &&
-        (!COLLECT || wcsstr(GetCommandLineW(),L"+r_allowRayTracingOnOlderGPUs 1"));
+        (!COLLECT || wcsstr(GetCommandLineW(),L"+r_allowRayTracingOnOlderGPUs 1")
+#if defined(PORTABLE) && COLLECT
+         || xboxSession()
+#endif
+        );
     return active;
 }
 static ULONGLONG logTick=0;

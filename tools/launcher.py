@@ -1,9 +1,10 @@
-"""DoomPascal 0.5.6 console launcher for Windows."""
+"""DoomPascal 0.5.7 console launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt
 import os
 import updates
+import xbox_game as xbox
 import sys
 import time
 
@@ -19,6 +20,10 @@ def text(en, ru):
 
 
 MESSAGES = {
+    'xbox_checked': text('Xbox package and Vulkan checks passed. Folder write access and gameplay are untested.',
+                         'Пакет Xbox и Vulkan проверены. Запись в папку игры и запуск не проверялись.'),
+    'xbox_inactive': text('No connection to the Xbox game was recorded. The Vulkan proxy may not have loaded.',
+                          'Связь с игрой Xbox не зафиксирована. Возможно, обёртка Vulkan не загрузилась.'),
     'candidate': text('GPU meets the initial requirements. Gameplay is unverified.',
                       'Карта прошла предварительную проверку. Совместимость в игре требует теста.'),
     'probing': text('Checking Vulkan and GPUs...', 'Проверка Vulkan и видеокарт...'),
@@ -32,6 +37,13 @@ MESSAGES = {
 }
 
 ERRORS = {
+    xbox.MISSING: 'Не найдена соответствующая установка Xbox / Microsoft Store. Войдите в приложение Xbox и проверьте установку DOOM.',
+    xbox.CHANGED: 'Пакет Xbox изменился во время подготовки. Перезапустите DoomPascal.',
+    xbox.AMBIGUOUS: 'Не удалось однозначно определить приложение DOOM в пакете Xbox.',
+    xbox.ID_ERROR: 'Windows не удалось прочитать сведения о зарегистрированном пакете DOOM.',
+    xbox.DENIED: 'Не удалось прочитать EXE игры. Для Xbox / Microsoft Store проверьте установку через --xbox --check.',
+    xbox.BLOCKED: 'Windows не разрешила доступ к папке игры Xbox или файлам Vulkan. Права доступа не менялись.',
+    'Xbox installation detected. Use --xbox.': 'Обнаружена установка Xbox. Используйте --xbox.',
     'RT Off requires a compatible GPU with Vulkan 1.3.': 'Для RT Off нужна совместимая видеокарта с Vulkan 1.3.',
     'Steam installation detected. Use --steam or select another folder with --game-dir.': 'Найдена версия Steam. Используйте --steam или выберите другую папку через --game-dir.',
     'Start Steam first.': 'Сначала запустите Steam.',
@@ -114,12 +126,12 @@ def choose_folder():
                                    'Выберите папку с DOOMTheDarkAges.exe'))
     if path is None:
         return None
-    steam,game=installations.selection(path)
+    client,game=installations.selection(path)
     if not game:
         raise RuntimeError('Select the DOOM folder containing DOOMTheDarkAges.exe and base.')
-    if not steam:
+    if not client:
         installations.validate_direct(game)
-    return steam,game
+    return client,game
 
 
 def menu_key(check):
@@ -139,16 +151,21 @@ def menu_key(check):
 
 
 def menu(args,check=None):
-    steam,game=pascal.locate()
+    try:
+        client,game=pascal.locate()
+    except (RuntimeError,OSError) as exc:
+        print(ERRORS.get(str(exc),str(exc)) if RU else exc)
+        client,game=None,None
     if not game:
         print(text('Game not found. Select the game folder.', 'Игра не найдена. Выберите папку игры.'))
         try:
-            steam,game=choose_folder() or (None,None)
+            client,game=choose_folder() or (None,None)
         except (RuntimeError,OSError) as exc:
             print(ERRORS.get(str(exc),str(exc)) if RU else exc)
     while True:
         if game:
-            print(('Steam' if steam else text('Direct','Прямой запуск'))+' | '+str(game))
+            method='Xbox / Microsoft Store' if isinstance(client,xbox.Package) else 'Steam' if client else text('Direct','Прямой запуск')
+            print(method+' | '+str(game))
         print(text("1  Standard launch (Enter)\n2  Skip intros\n3  RT Off without intros\n4  Choose game folder\n0  Exit",
                    "1  Стандартный запуск (Enter)\n2  Запуск без заставок\n3  RT Off без заставок\n4  Выбрать папку игры\n0  Выход"))
         key=menu_key(check)
@@ -167,19 +184,19 @@ def menu(args,check=None):
             try:
                 selected=choose_folder()
                 if selected:
-                    steam,game=selected
+                    client,game=selected
             except (RuntimeError,OSError) as exc:
                 print(ERRORS.get(str(exc),str(exc)) if RU else exc)
             continue
         args.no_intro=key in ('2','3')
         args.rt_off=key=='3'
-        return steam,game
+        return client,game
 
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=text(
-        'Start DOOM through Steam or directly from a game folder.',
-        'Запуск DOOM через Steam или напрямую из папки игры.'))
+        'Start DOOM through Steam, Xbox / Microsoft Store or directly from a game folder.',
+        'Запуск DOOM через Steam, Xbox / Microsoft Store или напрямую из папки игры.'))
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument('--diagnose',action='store_true',
                          help=text('Check Vulkan and GPUs without Steam', 'Проверить Vulkan и видеокарты без Steam'))
@@ -197,7 +214,8 @@ def main():
     source=parser.add_mutually_exclusive_group()
     source.add_argument('--game-dir',type=Path,metavar='PATH',
                         help=text('Select a game folder for this run','Выбрать папку игры на один запуск'))
-    source.add_argument('--direct',action='store_true',help=text('Direct launch for non-Steam installations only','Прямой запуск только для установок вне Steam'))
+    source.add_argument('--direct',action='store_true',help=text('Direct launch outside Steam and Xbox','Прямой запуск вне Steam и Xbox'))
+    source.add_argument('--xbox',action='store_true',help=text('Use the registered Xbox / Microsoft Store game','Использовать зарегистрированную версию Xbox / Microsoft Store'))
     source.add_argument('--steam',action='store_true',help=text('Use Steam for this run','Разовый запуск через Steam'))
     actions.add_argument('--disable-updates',action='store_true',
                          help=text('Disable update checks until re-enabled','Отключить проверку обновлений'))
@@ -215,7 +233,7 @@ def main():
         print(text('Update checks enabled.', 'Проверка обновлений включена.') if args.enable_updates
               else text('Update checks disabled.', 'Проверка обновлений отключена.'))
         return 0
-    if (args.game_dir or args.steam or args.direct) and (args.diagnose or args.restore):
+    if (args.game_dir or args.steam or args.direct or args.xbox) and (args.diagnose or args.restore):
         parser.error('Game folder options require --check or play')
     if args.rt_off and args.restore:parser.error('--rt-off cannot be used with --restore')
     if args.rt_baseline and (args.restore or args.diagnose):
@@ -238,8 +256,8 @@ def main():
         if not selection:
             return 0
         options['selection']=selection
-    elif args.direct or args.steam:
-        options['mode']='direct' if args.direct else 'steam'
+    elif args.direct or args.steam or args.xbox:
+        options['mode']='xbox' if args.xbox else 'direct' if args.direct else 'steam'
     if action=='play':
         options['confirm']=confirm_build
         print(text('Keep this console open until the game exits and the original files are restored.',

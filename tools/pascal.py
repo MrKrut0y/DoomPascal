@@ -1,4 +1,6 @@
-"""Temporary installation and local conversion for Steam and direct launches."""
+"""Temporary installation and local conversion for Steam, Xbox and direct launches."""
+from contextlib import nullcontext
+import xbox_game as xbox
 import concurrent.futures as futures
 import ctypes, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -48,8 +50,11 @@ def busy():
 
 LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd','rt_off_native':'off-native'}
 
-def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None):
-    if direct_hash is None:
+def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None):
+    if package is not None:
+        demand(direct_hash is None,'Conflicting launch methods.')
+        xbox.verify(package,game)
+    elif direct_hash is None:
         for name, expected in EXES.items():
             demand(digest(game/name)==expected, 'Unsupported file or Steam update: '+name)
     else:
@@ -63,7 +68,7 @@ def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None)
     demand(digest(game/DLL) in (None,THANOS), 'Unknown local Vulkan proxy. No changes made.')
     lib=LIBS[profile]
     demand(digest(ROOT/(lib+'.dll'))==(ROOT/(lib+'.sha256')).read_text().strip(),'Package mismatch')
-    patch = direct_hash is None and (profile=='pascal' or (profile=='rt_off' and nvidia))
+    patch = package is None and direct_hash is None and (profile=='pascal' or (profile=='rt_off' and nvidia))
     targets = (DLL,REAL,CFG) if patch else (DLL,REAL)
     for name in targets:
         p=game/name
@@ -72,8 +77,8 @@ def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None)
         return launcher_config.read(game/CFG,patch=True)
     return None
 
-def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None):
-    config=inspect(game,verified,profile,nvidia,direct_hash=direct_hash)
+def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None):
+    config=inspect(game,verified,profile,nvidia,direct_hash=direct_hash,package=package)
     files={REAL:(SYSTEM/DLL).read_bytes()}
     if config is not None:
         orig,new=config
@@ -266,14 +271,14 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-056.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-057.json'),payload)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
                     demand(not errors,'Shader conversion failed. See '+str(tr.logfile))
-                    return
+                    return report['profile']['attached']
                 elif not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                     raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                 elif now-start>180 and not active:
@@ -310,9 +315,9 @@ def native_session(launch,notify,baseline):
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
                 atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-056.json',data)
+                atomic(HOME/'evidence/last-session-057.json',data)
                 notify('rt_done',summary,baseline)
-                return
+                return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:
                 raise RuntimeError('Direct launch ended early. Check the game client and installation.')
             elif elapsed>180:
@@ -355,30 +360,41 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             cleanup()
             return 'restored' if had_session else 'clean'
         demand(action in ('play','check'),'Invalid action')
-        steam,game=selection
+        client,game=selection
         demand(game is not None,'Game not found. Choose the game folder or use --game-dir.')
-        direct=steam is None
-        if not direct and action=='play':
+        package=client if isinstance(client,xbox.Package) else None
+        direct=client is None
+        if not direct and not package and action=='play':
             demand('steam.exe' in processes(),'Start Steam first.')
-        print(('Direct' if direct else 'Steam')+' | '+str(game),flush=True)
+        print(('Xbox / Microsoft Store' if package else 'Direct' if direct else 'Steam')+' | '+str(game),flush=True)
         verified,profile,nvidia=probe()
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         flags=launch_flags(no_intro,profile=='native_rt')
         extra={}
-        if direct:
+        if direct or package:
             flags=flags[2:]  # remove Steam's -applaunch and AppID
+        if package:
+            extra['package']=package
+            print('xbox_package='+package.full_name,flush=True)
+            print('xbox_app='+package.app_id,flush=True)
+        if direct:
             installations.validate_direct(game)
             fingerprint=digest(game/installations.EXE)
             demand(fingerprint is not None,'Game executable missing.')
             extra['direct_hash']=fingerprint
-        inspect(game,verified,profile,nvidia,**extra)
+        try:
+            inspect(game,verified,profile,nvidia,**extra)
+        except PermissionError as exc:
+            if package:raise RuntimeError(xbox.BLOCKED) from exc
+            raise
         unknown=direct and fingerprint!=EXES[installations.EXE]
         if unknown:
             print('Unverified game build | SHA-256 '+fingerprint,flush=True)
             if action=='play':
                 demand(confirm and confirm(game,fingerprint),'Direct launch cancelled.')
         if action=='check':
-            print('Command:',subprocess.list2cmdline([str(steam or game/installations.EXE),*flags]),flush=True)
+            if package:return 'xbox_checked'
+            print('Command:',subprocess.list2cmdline([str(client or game/installations.EXE),*flags]),flush=True)
             return 'unverified' if unknown else 'compatible'
         if profile=='native_rt':notify('native',baseline)
         else:
@@ -386,15 +402,24 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             prepare(profile)
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
-            install(game,verified,profile,nvidia,**extra)
+            try:
+                install(game,verified,profile,nvidia,**extra)
+            except PermissionError as exc:
+                if package:raise RuntimeError(xbox.BLOCKED) from exc
+                raise
             def launch():
+                if package:
+                    xbox.activate(package,flags)
+                    return None
                 if direct:
                     exe=game/installations.EXE
                     demand(not exe.is_symlink() and digest(exe)==fingerprint,'Game executable changed during setup.')
                     return subprocess.Popen([exe,*flags],cwd=game)
-                subprocess.Popen([steam,*flags],cwd=steam.parent)
-            if profile=='native_rt':native_session(launch,notify,baseline)
-            else:serve(launch,notify,prepared=True)
+                subprocess.Popen([client,*flags],cwd=client.parent)
+            with xbox.session() if package else nullcontext():
+                if profile=='native_rt':attached=native_session(launch,notify,baseline)
+                else:attached=serve(launch,notify,prepared=True)
+                if package and not attached:notify('xbox_inactive')
         finally:
             if STATE.exists():
                 notify('restoring')

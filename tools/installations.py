@@ -7,6 +7,7 @@ import re
 import struct
 import sys
 import winreg
+import xbox_game as xbox
 
 EXE = 'DOOMTheDarkAges.exe'
 TITLE = 'doomthedarkages'
@@ -40,6 +41,13 @@ def resources(game):
 
 
 def validate_direct(game):
+    try:
+        _validate_direct(game)
+    except PermissionError as exc:
+        raise RuntimeError(xbox.DENIED) from exc
+
+
+def _validate_direct(game):
     exe=game/EXE
     if not valid_file(exe) or not resources(game):
         raise RuntimeError('Select the DOOM folder containing DOOMTheDarkAges.exe and base.')
@@ -149,7 +157,7 @@ def candidates():
 
 
 def selection(path):
-    """Use Steam only if its manifest points to this installation."""
+    """Bind the selected directory to a registered client, if any."""
     game=folder(path)
     for steam,installed in steam_games():
         if game is not None:
@@ -163,20 +171,34 @@ def selection(path):
                    and path.resolve()==installed.parent)
         if match:
             return steam,installed
-    return None,game
+    return nonsteam(game)
+
+
+def nonsteam(game,mode='auto'):
+    if game is None:return None,None
+    pkg=xbox.identify(game,required=valid_file(game/'MicrosoftGame.config'))
+    if pkg and mode=='direct':
+        raise RuntimeError('Xbox installation detected. Use --xbox.')
+    return pkg,game
 
 
 def find(mode='auto'):
+    if mode=='xbox':
+        pkg=xbox.identify(required=True)
+        return pkg,pkg.root
     for steam,game in steam_games():
         if mode=='direct':
             raise RuntimeError('Steam installation detected. Use --steam or select another folder with --game-dir.')
         return steam,game
     if mode!='steam':
+        if mode=='auto':
+            pkg=xbox.identify()
+            if pkg:return pkg,pkg.root
         for candidate in candidates():
             if candidate.is_absolute():
                 game=folder(candidate)
                 if game and resources(game):
-                    return None,game
+                    return nonsteam(game,mode)
     return None,None
 
 

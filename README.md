@@ -4,7 +4,7 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**DoomPascal 0.5.6** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
+**DoomPascal 0.5.7** is an experimental Vulkan mod for NVIDIA GeForce and AMD Radeon GPUs. It can run the game on some cards without hardware ray tracing.
 
 I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6gb)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4gb)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100).
 
@@ -20,7 +20,7 @@ A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPasc
 
 1. The launcher automatically checks your GPU and Vulkan on every launch.
 2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-056.txt`.
+3. If you see `preflight=blocked`, check the `status` and `loader_*` lines. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-057.txt`.
 4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Reports are never sent automatically.
 
 If RT Off crashes before the first frame on Windows, also attach `last-session-off.json` from the same folder. Its `vulkan_startup` section lists recent calls, errors and calls that did not return before the log ended.
@@ -42,7 +42,7 @@ Compatible discrete GPUs take priority over integrated graphics. Within each gro
 ## Windows · Install and play
 
 1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
-2. Use **DoomPascal-0.5.6.zip**.
+2. Use **DoomPascal-0.5.7.zip**.
 3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
 4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
 5. Leave the console open while playing. The first launch can take several minutes.
@@ -72,11 +72,17 @@ To turn off update checks, run `.\DoomPascal.exe --disable-updates` in PowerShel
 
 ### Game folder and direct launch on Windows
 
-On each start, DoomPascal checks Steam libraries first, then registered installations, Epic manifests and common game folders on local drives. If it finds no game, a folder picker opens.
+On each start, DoomPascal checks Steam libraries first, then the registered Xbox / Microsoft Store package, other installed games, Epic manifests and common game folders on local drives. If it finds no game, a folder picker opens.
 
 To choose a copy manually, press **4** and select the folder containing `DOOMTheDarkAges.exe` and `base`. Choose **1**, **2** or **3** to play. Your choice applies to this launch only.
 
-If the selected folder matches the Steam installation, DoomPascal uses Steam just as it does during automatic detection. For other folders, it launches the EXE directly without calling Steam or editing `launcher.cfg`. The game may still require its own client or sign-in. For unknown builds, check the path and SHA-256 before confirming. Only proceed if you trust the installation. Compatibility with other editions is unverified.
+If the selected folder matches the Steam installation, DoomPascal uses Steam just as it does during automatic detection. For Xbox / Microsoft Store, it asks Windows to launch the registered game. For other folders, it launches the EXE directly without calling Steam or editing `launcher.cfg`. The game may still require its own client or sign-in. For unknown builds, check the path and SHA-256 before confirming. Only proceed if you trust the installation. Compatibility with other editions is unverified.
+
+### Xbox Game Pass and Microsoft Store on Windows (experimental)
+
+Install the PC game locally and sign in to the Xbox app. Open DoomPascal and look for **Xbox / Microsoft Store** above the menu. If Steam was selected instead, press **4** and choose the Xbox game's `Content` folder. Press **1** to start.
+
+DoomPascal checks the package registered to your Windows account without reading the protected EXE. Windows handles the launch. The game may ignore startup options. The mod still needs to place two temporary Vulkan files in the game folder. If access is denied, leave Windows permissions unchanged and share the console error in Issues. Gameplay on this edition is unconfirmed.
 
 ### Checks, recovery and removal
 
@@ -85,7 +91,9 @@ Open PowerShell in the folder containing `DoomPascal.exe`.
 | Command | Purpose |
 |---|---|
 | `.\DoomPascal.exe --game-dir "D:\Games\DOOM The Dark Ages"` | Choose the folder for one launch. Steam installations still use Steam. |
-| `.\DoomPascal.exe --direct` | Launch directly only if the detected installation is outside Steam. |
+| `.\DoomPascal.exe --direct` | Launch directly outside Steam and Xbox. |
+| `.\DoomPascal.exe --xbox --check` | Check the registered game and Vulkan without starting DOOM or writing to the game folder. |
+| `.\DoomPascal.exe --xbox` | Launch the Xbox / Microsoft Store installation even if Steam is also installed. |
 | `.\DoomPascal.exe --steam` | Search Steam libraries only and launch through Steam. |
 | `.\DoomPascal.exe --no-intro` | Skip the mod menu and the game's startup videos. |
 | `.\DoomPascal.exe --rt-off` | Select RT Off directly. Add `--no-intro` to skip startup videos. |
