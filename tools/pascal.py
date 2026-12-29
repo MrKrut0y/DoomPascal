@@ -7,7 +7,7 @@ from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
 import gpucheck, launcher_config, installations
-import pipeline_trace
+import pipeline_trace, freeze
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -183,7 +183,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
         setup=time.monotonic()-started
         notify('preloaded',loaded,round(setup,2))
         try:
-            with rtstats.session(tr.queue) as stats:
+            with rtstats.session(tr.queue) as stats, freeze.watch(stats,HOME):
                 return pump(launch,notify,hits,loaded,setup,stats)
         finally:
             if not busy():
@@ -215,7 +215,7 @@ def off_snapshot(stats,elapsed,loaded,warm,total,cached,errors,pending):
                     preloaded=loaded,memory_hits=warm,requests=total,file_hits=cached,
                     errors=errors,processed=warm+total,pending_requests=pending,
                     graphics_pipelines=graphics,vulkan_startup=startup)
-        atomic(HOME/'evidence/last-session-off.json',json.dumps(report,indent=2).encode())
+        atomic(HOME/'evidence/last-freeze-lab2.json',json.dumps(report,indent=2).encode())
         return True
     except (OSError,ValueError):
         return False
@@ -278,7 +278,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     if tr.raster and now-start>=next_snapshot and not stats.presents():
                         next_snapshot=now-start+30
                         if off_snapshot(stats,now-start,loaded,warm,total,cached,errors,len(pending)) and not announced:
-                            notify('snapshot',str(HOME/'evidence/last-session-off.json'))
+                            notify('snapshot',str(HOME/'evidence/last-freeze-lab2.json'))
                             announced=True
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
@@ -298,9 +298,9 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-060.json'),payload)
+                    atomic(HOME/'evidence'/('last-freeze-lab2.json' if tr.raster else 'last-session-060.json'),payload)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
+                        notify('no_frame',str(HOME/'evidence'/'last-freeze-lab2.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)

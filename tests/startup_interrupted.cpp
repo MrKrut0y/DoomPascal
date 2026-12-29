@@ -13,6 +13,11 @@
 static uint32_t device;
 
 extern "C" {
+void VKAPI_CALL vkGetPhysicalDeviceMemoryProperties2(VkPhysicalDevice,VkPhysicalDeviceMemoryProperties2* p){
+    assert(!p->pNext);
+    p->memoryProperties.memoryHeapCount=1;
+    p->memoryProperties.memoryHeaps[0]={6ull<<30,VK_MEMORY_HEAP_DEVICE_LOCAL_BIT};
+}
 void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice, VkPhysicalDeviceProperties* p){
     *p={};p->vendorID=0x1002;p->deviceID=device;
     p->deviceType=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;p->apiVersion=VK_API_VERSION_1_3;

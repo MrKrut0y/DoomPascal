@@ -83,6 +83,7 @@ static void record(const char *fmt,...) {
 #include "rtstats.hpp"
 #include "amd.hpp"
 #include "graphics_trace.hpp"
+#include "lab_memory.hpp"
 #endif
 static void chain(const void *ptr) {
     auto n=(const VkBaseInStructure*)ptr;
@@ -521,6 +522,7 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g,&properties);
         graphics_trace::configure(*out,properties);
+        lab_memory::start(g,properties);
 #endif
     }
     record("vkCreateDevice result=%d",r);return r;
@@ -634,6 +636,7 @@ VkResult trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR *info){
     auto r=vkQueuePresentKHR(q,info);
 #ifdef AMD_RASTER
     graphics_trace::presented(r);
+    lab_memory::sample();
 #endif
     if((queues::usesMarker(queues::mode())) && (r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR))queues::after(q,info);
     rtstats::add(rtstats::present);
@@ -758,7 +761,7 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    return redirect(n,freeze::Alias<false>::route(n,fn));
 #else
     return redirect(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn)));
 #endif
@@ -766,7 +769,7 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    return redirect(n,freeze::Alias<true>::route(n,fn));
 #else
     return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
 #endif

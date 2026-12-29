@@ -50,6 +50,10 @@ def test(folder):
     subprocess.run([*flags,'tests/graphics_probe.cpp','-o',exe],check=True)
     with rtstats.session(queue) as stats:
         subprocess.run([exe,'+r_allowRayTracingOnOlderGPUs','1'],cwd=folder,timeout=45,check=True)
+        import freeze
+        mem=freeze.video_memory(stats.view,freeze.tick())
+        print('Device local memory',mem,flush=True)
+        assert mem.get('gpu_capacity',0)>0
         pid,tick=stats.graphics_log()
         startup={}
         report=pipeline_trace.report(pid,tick,startup)
@@ -84,7 +88,9 @@ def test(folder):
     subprocess.run([*flags,'tests/graphics_interrupted.cpp','build/libreal.a','-o',exe],check=True)
     def launch(*args):
         child=subprocess.Popen([exe,*args],cwd=folder)
-        assert child.wait(timeout=15)==0
+        try:assert child.wait(timeout=15)==0
+        finally:
+            if child.poll() is None:child.kill();child.wait()
         return child
     with rtstats.session(queue) as stats:
         try:
@@ -93,7 +99,7 @@ def test(folder):
             assert 'Direct launch ended early' in str(exc)
         else:
             raise AssertionError('Missing early exit warning')
-    raw=(pascal.HOME/'evidence/last-session-off.json').read_text()
+    raw=(pascal.HOME/'evidence/last-freeze-lab2.json').read_text()
     data=json.loads(raw)['graphics_pipelines']
     assert data['started']==5 and data['returned']==3
     assert data['rejected']==data['failed']==data['other_results']==data['successful']==1
@@ -117,7 +123,7 @@ def test(folder):
                 assert 'Direct launch ended early' in str(exc)
             else:
                 raise AssertionError('Missing startup exit warning')
-        raw=(pascal.HOME/'evidence/last-session-off.json').read_text()
+        raw=(pascal.HOME/'evidence/last-freeze-lab2.json').read_text()
         result=json.loads(raw)
         assert result['graphics_pipelines']['started']==0
         trace=result['vulkan_startup']

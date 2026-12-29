@@ -15,6 +15,9 @@ vkCreateGraphicsPipelines vkCreateRenderPass vkCreateRenderPass2 vkCreateFramebu
 vkCreateCommandPool vkAllocateCommandBuffers vkBeginCommandBuffer vkEndCommandBuffer
 vkCreateQueryPool vkCreateFence vkWaitForFences vkCreateSemaphore vkCreateEvent
 vkQueueSubmit vkQueueSubmit2 vkQueueWaitIdle vkDeviceWaitIdle vkQueuePresentKHR
+vkWaitSemaphores vkGetFenceStatus vkGetSemaphoreCounterValue vkSignalSemaphore
+vkGetQueryPoolResults vkResetFences vkDestroySwapchainKHR vkFreeMemory vkQueueBindSparse
+vkResetCommandPool vkResetCommandBuffer vkGetEventStatus
 ''').split())
 
 

@@ -47,7 +47,7 @@ def session(queue,native=False,baseline=False):
     locator=queue/'profile-v12'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
-    size=LOG_OFFSET+LOG_ID.size
+    size=LOG_OFFSET+LOG_ID.size+903*8
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
         struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)

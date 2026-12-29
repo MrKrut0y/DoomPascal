@@ -1,0 +1,198 @@
+"""Read anonymous API counters from the launcher-owned shared view."""
+from contextlib import contextmanager
+from collections import deque
+from pathlib import Path
+import ctypes, os, sys, json, time, struct, threading
+from freeze_apis import NAMES
+import rtstats, freeze_system
+
+START=rtstats.LOG_OFFSET+rtstats.LOG_ID.size
+SIZE=897*8
+SLOTS=256
+tick=ctypes.windll.kernel32.GetTickCount64
+tick.restype=ctypes.c_ulonglong
+ROW=struct.Struct('<8q')
+
+def snapshot(view):
+    # Read aligned words once. Counts and timestamps can differ by a concurrent call.
+    raw=view[START:START+SIZE]
+    now=tick()
+    active=[]
+    for word, in struct.iter_unpack('<Q',raw[:SLOTS*8]):
+        api=(word&255)-1
+        if not 0<=api<len(NAMES):continue
+        age=(now-(word>>8))&0xffffff
+        active.append([NAMES[api],age,word>>32])
+    active.sort(key=lambda a:-a[1])
+    totals={}
+    for i,name in enumerate(NAMES):
+        n,last,nr,to,err,code,when,slow=ROW.unpack_from(raw,SLOTS*8+i*ROW.size)
+        if n or err:
+            totals[name]=[n,now-last if last else None,nr,to,err,code,now-when if when else None,slow]
+    return active,totals,struct.unpack_from('<Q',raw,SIZE-8)[0]
+
+GPU=struct.Struct('<6Q')
+GPU_OFFSET=START+SIZE
+def video_memory(view,now):
+    for _ in range(3):
+        seq,stamp,capacity,usage,budget,kind=GPU.unpack_from(view,GPU_OFFSET)
+        if not seq or not stamp:return {}
+        if seq&1 or struct.unpack_from('<Q',view,GPU_OFFSET)[0]!=seq:continue
+        result={'gpu_type':{1:'integrated',2:'discrete'}.get(kind,'other'),
+                'gpu_capacity':capacity//1048576,'gpu_age_ms':max(0,now-stamp)}
+        if budget:
+            result.update(gpu_used=usage//1048576,gpu_budget=budget//1048576)
+        return result
+    return {}
+
+class History:
+    def __init__(self):
+        self.timeline=deque(maxlen=1440)
+        self.episodes=deque(maxlen=16)
+        self.open=None
+        self.last=None
+        self.windows=set()
+        self.low={}
+        self.high={}
+        self.seen=0
+        self.error_base=0
+        self.previous_errors=0
+        self.count=0
+
+    def update(self,ms,frames,window,mem,errors):
+        for k in ('ram_available','gpu_headroom','commit_headroom','game_ram','game_private',
+                  'pagefile_used','gpu_used','commit_used'):
+            if k in mem:
+                self.low[k]=min(self.low.get(k,mem[k]),mem[k])
+                self.high[k]=max(self.high.get(k,mem[k]),mem[k])
+        point=dict(ms=ms,frames=frames,window=window,**mem)
+        if not self.timeline or ms-self.timeline[-1]['ms']>=15000:self.timeline.append(point)
+        if not frames:return False
+        prev_errors=self.previous_errors
+        self.previous_errors=errors
+        if frames!=self.seen:
+            if self.open:
+                self.open.update(resumed=True,end_ms=ms,duration_ms=ms-self.last)
+                self.open=None
+            self.seen=frames
+            self.last=ms
+            self.windows=set()
+            self.error_base=prev_errors
+            return False
+        self.windows.add(window)
+        if ms-self.last<8000:return False
+        fresh=self.open is None
+        if fresh:
+            self.count+=1
+            self.open=dict(start_ms=self.last,resumed=False,first_sample=point,
+                           states_at_detection=sorted(self.windows))
+            self.episodes.append(self.open)
+        # A background window is not evidence that the game was minimized.
+        # Keep all observed states and the Vulkan error as independent signals.
+        if 'minimized' in self.windows:kind='minimized_seen'
+        elif 'background' in self.windows:kind='focus_lost'
+        elif self.windows=={'foreground'}:kind='foreground_pause'
+        else:kind='unknown'
+        self.open.update(kind=kind,states=sorted(self.windows),duration_ms=ms-self.last,
+                         present_errors=max(0,errors-self.error_base),last_sample=point)
+        return fresh
+
+class Recorder:
+    def __init__(self,stats,folder):
+        self.stats=stats
+        self.start=tick()
+        self.last=self.start
+        self.present=0
+        self.history=History()
+        self.tail=deque(maxlen=75)
+        self.incidents=deque(maxlen=6)
+        self.prev={}
+        self.path=folder/('Freeze-Lab-2-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.txt')
+        self.stop=threading.Event()
+        self.saved=-5000
+        self.errors=0
+        self.thread=threading.Thread(target=self.run,daemon=True)
+    def sample(self,final=False):
+        now=tick()
+        v=self.stats.view
+        attached,p,errs=struct.unpack_from('<3Q',v)
+        frames=max(0,p-errs)
+        if frames!=self.present:
+            self.present=frames
+            self.last=now
+        active,totals,missed=snapshot(v)
+        delta={}
+        for name,values in totals.items():
+            before=self.prev.get(name,[0]*8)
+            if values[0]!=before[0]:
+                delta[name]=[values[k]-before[k] for k in (0,2,3,4)]
+        self.prev=totals
+        pid,_=self.stats.graphics_log()
+        window='unknown'
+        mem=video_memory(v,now)
+        try:
+            mem.update(freeze_system.memory(pid))
+            window=freeze_system.window_state(pid)
+        except (OSError,ValueError,ctypes.ArgumentError):
+            self.errors+=1
+        if 'commit_limit' in mem:mem['commit_headroom']=mem['commit_limit']-mem['commit_used']
+        if 'gpu_budget' in mem:mem['gpu_headroom']=mem['gpu_budget']-mem['gpu_used']
+        elapsed=now-self.start
+        row=dict(ms=elapsed,present=p,unchanged_ms=now-self.last,errors=errs,
+                 active=active[:16],delta=delta,window=window,memory=mem)
+        self.tail.append(row)
+        new=self.history.update(elapsed,frames,window,mem,errs)
+        if new:
+            self.incidents.append(list(self.tail)[-10:])
+            self.history.open['kind_at_detection']=self.history.open['kind']
+            self.history.open['last_present_result']=totals.get('vkQueuePresentKHR',[0]*6)[5] if self.history.open['present_errors'] else None
+        if not final and not new and now-self.saved<5000:return
+        report=dict(lab='Freeze Lab 2 / 0.6.0 / RT Off',finished=final,attached=attached,
+                    seconds=round(elapsed/1000,3),present=p,present_errors=errs,
+                    successful_presents=frames,slot_overflow=missed,monitor_errors=self.errors,
+                    memory_unit='MiB; GPU from the last Vulkan sample; missing fields unavailable',
+                    memory_min=self.history.low,memory_max=self.history.high,
+                    history=list(self.history.timeline),pause_count=self.history.count,
+                    pauses=list(self.history.episodes),
+                    totals_format='calls,ms_since_return,not_ready,timeouts,negative_results,last_negative,ms_since_negative,over_100ms',
+                    active_format='api,elapsed_ms,thread_id (sampled, not proof of deadlock)',
+                    delta_format='calls,not_ready,timeouts,negative_results',
+                    totals=totals,stalls=list(self.incidents),tail=list(self.tail))
+        temp=self.path.with_suffix('.tmp')
+        with temp.open('w',encoding='ascii') as f:
+            json.dump(report,f,ensure_ascii=True,separators=(',',':'))
+        os.replace(temp,self.path)
+        self.saved=now
+    def run(self):
+        while True:
+            final=self.stop.is_set()
+            try:self.sample(final)
+            except Exception as ex:
+                self.errors+=1
+                if self.errors==1:print('Freeze report error:',type(ex).__name__,flush=True)
+            if final:break
+            self.stop.wait(1)
+
+@contextmanager
+def watch(stats,home):
+    rec=None
+    try:
+        folder=Path(sys.executable).parent if getattr(sys,'frozen',False) else home/'evidence'
+        rec=Recorder(stats,folder)
+        rec.saved=-5000
+        try:rec.sample()
+        except OSError:
+            rec.path=home/'evidence'/rec.path.name
+            rec.sample()
+        rec.thread.start()
+        print('Freeze Lab 2 | '+str(rec.path),flush=True)
+    except Exception as ex:
+        print('Freeze monitor unavailable:',type(ex).__name__,flush=True)
+        rec=None
+    try:
+        yield
+    finally:
+        if rec:
+            rec.stop.set()
+            rec.thread.join(timeout=4)
+            print('Freeze Lab 2 | '+str(rec.path),flush=True)
