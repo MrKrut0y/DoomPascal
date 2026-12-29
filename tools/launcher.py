@@ -226,7 +226,7 @@ def main():
     args = parser.parse_args()
     if args.cpu_test:
         if len(sys.argv)!=2:parser.error('--cpu-test must be used alone')
-        print('DoomPascal CPU Lab 2 | Windows x64 | AVX2 + FMA3',flush=True)
+        print('DoomPascal CPU Lab 3 | Windows x64 | AVX2 + FMA3',flush=True)
         return subprocess.run([str(pascal.ROOT/'cpu-test.exe')],cwd=pascal.ROOT).returncode
     if args.disable_updates or args.enable_updates:
         if len(sys.argv)!=2:
@@ -249,7 +249,7 @@ def main():
     if args.restore and args.no_intro:
         parser.error('--restore must be used alone')
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal CPU Lab 2 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
+    print('DoomPascal CPU Lab 3 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=not sys.argv[1:] and sys.stdin.isatty()
     options={}
     if interactive:

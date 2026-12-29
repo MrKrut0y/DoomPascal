@@ -2,6 +2,8 @@
 #include "../src/cpu_lab.hpp"
 #include <cstdio>
 #include <random>
+#include <chrono>
+#include <algorithm>
 #include <array>
 #include <cassert>
 using TestVec=std::array<uint32_t,8>;
@@ -9,6 +11,17 @@ using TestVec=std::array<uint32_t,8>;
 // This marker and the bridge exist only in the separate test program.
 // On AVX-only hardware the test executes the real AVX2 instruction and faults there.
 extern "C" char marker,comparison,fmarker,fcompare[];
+extern "C" char chain_marker,chain_first[],chain_end[];
+extern "C" void run_chain(const TestVec*,TestVec*,int);
+asm(".text\nrun_chain:\n"
+    "vmovdqu 32(%rcx),%ymm3\nvmovdqu 64(%rcx),%ymm4\n"
+    "xor %eax,%eax\ntest %r8d,%r8d\njz chain_first\n"
+    "chain_marker: ud2\n"
+    "chain_first: vfmadd213ps (%rcx,%rax,1),%xmm4,%xmm3\n"
+    "vfmadd213ps (%rcx,%rax,1),%xmm4,%xmm3\n"
+    "vfmadd213ps (%rcx,%rax,1),%xmm4,%xmm3\n"
+    "vfmadd213ps (%rcx,%rax,1),%xmm4,%xmm3\n"
+    "chain_end: vmovdqu %ymm3,(%rdx)\nvzeroupper\nret\n");
 extern "C" void run_fma(const TestVec*,TestVec*,int);
 asm(".text\nrun_fma:\n"
     "vmovdqu 32(%rcx),%ymm3\nvmovdqu 64(%rcx),%ymm4\n"
@@ -27,9 +40,9 @@ asm(".text\nrun_compare:\n"
 static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
     auto addr=p->ExceptionRecord->ExceptionAddress;
     if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
-       (addr!=&marker && addr!=&fmarker))return EXCEPTION_CONTINUE_SEARCH;
+       (addr!=&marker && addr!=&fmarker && addr!=&chain_marker))return EXCEPTION_CONTINUE_SEARCH;
     auto record=*p->ExceptionRecord;
-    record.ExceptionAddress=addr==&marker?&comparison:fcompare;
+    record.ExceptionAddress=addr==&marker?&comparison:addr==&chain_marker?chain_first:fcompare;
     EXCEPTION_POINTERS test{&record,p->ContextRecord};
     test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(record.ExceptionAddress);
     LONG result=cpu_lab::on_fault(&test);
@@ -111,9 +124,38 @@ int main(){
             std::printf("FAIL FMA3 memory trial %u, context errors=%lld\n",i,stats[bad_context]);return 5;
         }
     }
+    // Use the same data and number of operations for both timings.
+    const auto count_before=stats[fmas];
+    batch_fma=true; // also exercise the fallback via the marker on FMA-capable hosts
+    TestVec data[3]{},output{};
+    for(unsigned j=0;j<8;j++){
+        data[0][j]=0x3f800000;data[1][j]=0x40000000;data[2][j]=0x40000000;
+    }
+    auto timing=[&](bool chain){
+        using namespace std::chrono;
+        double samples[5];
+        for(auto& t:samples){
+            auto start=steady_clock::now();
+            for(unsigned i=0;i<1024;i++){
+                if(chain)run_chain(data,&output,hf);
+                else for(unsigned k=0;k<4;k++)run_fma(data,&output,hf);
+            }
+            t=duration<double,std::micro>(steady_clock::now()-start).count()/4096;
+        }
+        std::sort(samples,samples+5);
+        return samples[2];
+    };
+    auto single=timing(false);
+    if(output[0]!=0x40a00000 || stats[batched]!=0)return 6; // 2*2+1=5
+    auto grouped=timing(true);
+    for(unsigned i=0;i<8;++i)
+        if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
+    if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
+       stats[unknown] || stats[bad_context] || !stats[timed])return 8;
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
-    std::printf("PASS VFMADD213PS memory exceptions=%lld incorrect=0, FMA3 hardware=%s\n",stats[fmas],hf?"yes (test marker)":"no (real fault)");
+    std::printf("PASS VFMADD213PS memory exceptions=%lld incorrect=0, FMA3 hardware=%s\n",count_before,hf?"yes (test marker)":"no (real fault)");
+    std::printf("PASS FMA3 chains: %lld exceptions avoided; synthetic us/op single=%.3f grouped=%.3f\n",stats[batched],single,grouped);
     return 0;
 }

@@ -1,12 +1,12 @@
 #pragma once
-// CPU Lab 2. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 3. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
 #include <cstring>
 #include "vector_apply.hpp"
 namespace cpu_lab {
-enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, field_count=first_opcode+4*3 };
+enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks, field_count };
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline bool apply(CONTEXT& c, const Op& o) noexcept {
@@ -88,12 +88,35 @@ inline State detect() noexcept {
 inline volatile LONG64* counters=nullptr;
 inline HMODULE image=nullptr;
 inline PVOID registration=nullptr;
+// Continue only over consecutive FMA3 instructions in the same executable
+// region on CPUs with no FMA3. Stop at any other instruction. No code writes.
+inline bool batch_fma=false;
+inline unsigned adjacent(CONTEXT& c, size_t available) noexcept {
+    if(!batch_fma || (c.EFlags&0x100) ||
+       ((c.ContextFlags&CONTEXT_DEBUG_REGISTERS)==CONTEXT_DEBUG_REGISTERS && (c.Dr7&255)))return 0;
+    unsigned extra=0;
+    while(extra<15 && available>=5){
+        auto p=reinterpret_cast<const unsigned char*>(c.Rip);
+        if(p[0]!=0xc4 || (p[1]&31)!=2 || (p[2]&3)!=1 ||
+           p[3]<0x96 || p[3]>0xbf || (p[3]&15)<6)break;
+        Op next{};
+        if(!decode(p,available>15?15:unsigned(available),next) ||
+           next.kind!=Kind::fma || !apply(c,next))break;
+        ++extra;
+        available-=next.size;
+    }
+    return extra;
+}
 inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     const auto& e=*event->ExceptionRecord;
     auto& c=*event->ContextRecord;
     if(e.ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION || e.ExceptionFlags!=0 ||
        c.Rip!=reinterpret_cast<uintptr_t>(e.ExceptionAddress)) return EXCEPTION_CONTINUE_SEARCH;
     auto p=reinterpret_cast<const unsigned char*>(e.ExceptionAddress);
+    // Sample handler time only. Windows dispatch and resume are outside this interval.
+    LARGE_INTEGER begin{};
+    const bool measure=(InterlockedIncrement64(counters+exceptions)&63)==1 &&
+                        QueryPerformanceCounter(&begin);
     MEMORY_BASIC_INFORMATION region{};
     if(!VirtualQuery(p,&region,sizeof(region)) || region.AllocationBase!=image ||
        region.Type!=MEM_IMAGE || region.State!=MEM_COMMIT ||
@@ -106,7 +129,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         InterlockedIncrement64(counters+unknown);
         LONG64 bytes[2]{};
         std::memcpy(bytes,p,size);
-        for(unsigned i=first_opcode;i<field_count;i+=3){
+        for(unsigned i=first_opcode;i<exceptions;i+=3){
             auto cell=counters+i;
             auto was=InterlockedCompareExchange64(cell,-1,0);
             if(!was){
@@ -123,12 +146,23 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     }
     const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
         op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
-    InterlockedIncrement64(counters+category);
+    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size) : 0;
+    if(extra)InterlockedExchangeAdd64(counters+batched,extra);
+    InterlockedExchangeAdd64(counters+category,1+extra);
+    if(measure){
+        LARGE_INTEGER end{};
+        if(QueryPerformanceCounter(&end) && end.QuadPart>=begin.QuadPart){
+            InterlockedExchangeAdd64(counters+ticks,end.QuadPart-begin.QuadPart);
+            InterlockedIncrement64(counters+timed);
+        }
+    }
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 inline void start(volatile LONG64* report) noexcept {
     State mode=detect();
     if(mode==enabled){
+        unsigned a,b,c,d;
+        batch_fma=__get_cpuid(1,&a,&b,&c,&d) && !(c&bit_FMA);
         image=GetModuleHandleW(nullptr);
         counters=report;
         if(!image || !(registration=AddVectoredExceptionHandler(1,on_fault))) mode=unavailable;

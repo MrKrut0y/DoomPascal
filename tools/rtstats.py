@@ -1,5 +1,5 @@
 """Shared memory layout defined by src/rtstats.hpp. The native path uses a separate mode word."""
-import mmap, secrets, struct, json
+import mmap, secrets, struct, json, time, ctypes
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -16,13 +16,26 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<20Q")
+CPU=struct.Struct("<24Q")
 LOG_ID=struct.Struct('<2Q')
 LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
+
+def available_mb():
+    # MEMORYSTATUSEX: dwLength, dwMemoryLoad, ullTotalPhys, ullAvailPhys, ...
+    memory=(ctypes.c_uint64*8)()
+    memory[0]=ctypes.sizeof(memory)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(memory)):
+        return memory[2]//1048576
+    return None
 
 class Session:
     def __init__(self, view):
         self.view=view
+        self.started=time.monotonic()
+        self.history=[]
+        self.low_mb=None
+        freq=ctypes.c_int64()
+        self.frequency=freq.value if ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(freq)) else 0
 
     def presents(self):
         return struct.unpack_from("<Q",self.view,8)[0]
@@ -33,6 +46,8 @@ class Session:
     def cpu(self):
         result=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
         state,handled,unknown,invalid,fma,avx2,bmi,movbe=result[:8]
+        calls,extra,sampled,ticks=result[20:24]
+        mean=round(ticks*1e6/(self.frequency*sampled),3) if sampled and self.frequency else None
         samples=[]
         for i in range(8,20,3):
             size,low,high=result[i:i+3]
@@ -43,27 +58,40 @@ class Session:
                     emulated_vpcmpeqd=handled,emulated_fma3=fma,emulated_other_avx2=avx2,
                     emulated_bmi=bmi,emulated_movbe=movbe,
                     unsupported=unknown,missing_context_or_operand=invalid,
-                    unknown_instruction_windows=samples)
+                    unknown_instruction_windows=samples,
+                    exception_calls=calls,avoided_fma_exceptions=extra,
+                    handler_samples=sampled,mean_sampled_handler_us=mean)
 
     def save_cpu(self,queue,final=False):
         report=self.cpu()
         report['phase']='finished' if final else 'running'
         report['present_calls']=self.presents()
-        dest=queue.parent.parent/'evidence'/'cpu-lab-2.json'
+        free=available_mb()
+        if free is not None:
+            self.low_mb=free if self.low_mb is None else min(self.low_mb,free)
+        point=dict(seconds=round(time.monotonic()-self.started,3),
+                   presents=report['present_calls'],exceptions=report['exception_calls'],
+                   fma3=report['emulated_fma3'],avoided=report['avoided_fma_exceptions'],
+                   available_ram_mb=free)
+        self.history.append(point)
+        self.history=self.history[-60:]
+        report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
+                      recent_samples=self.history)
+        dest=queue.parent.parent/'evidence'/'cpu-lab-3.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 2 report could not be saved.',flush=True)
+            if final:print('CPU Lab 3 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 2',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 3',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
-                  report['missing_context_or_operand'],flush=True)
+                  report['missing_context_or_operand'],'| saved:',report['avoided_fma_exceptions'],flush=True)
         if final:print(dest.absolute(),flush=True)
 
     def progress(self,queue,elapsed):
@@ -94,10 +122,12 @@ def session(queue,native=False,baseline=False):
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
         struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)
+        current=None
         try:
             with locator.open('xb') as stream:
                 stream.write(token.encode('ascii'))
-            yield Session(view)
+            current=Session(view)
+            yield current
         finally:
             locator.unlink(missing_ok=True)
-            Session(view).save_cpu(queue,final=True)
+            if current is not None:current.save_cpu(queue,final=True)
