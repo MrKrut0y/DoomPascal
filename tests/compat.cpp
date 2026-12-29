@@ -15,7 +15,7 @@ static VkResult VKAPI_CALL extensions(VkPhysicalDevice,const char*,uint32_t *n,V
     if(fail)return VK_ERROR_INITIALIZATION_FAILED;
     uint32_t written=0;
     for(auto name:{"VK_KHR_acceleration_structure","VK_KHR_ray_tracing_pipeline",
-        "VK_KHR_swapchain","VK_KHR_deferred_host_operations","VK_KHR_ray_query"}){
+        "VK_KHR_swapchain","VK_KHR_deferred_host_operations","VK_KHR_ray_query","VK_KHR_pipeline_library"}){
         if(!std::strcmp(name,skip))continue;
         if(out){assert(written<*n);std::strcpy(out[written].extensionName,name);}
         ++written;
@@ -66,6 +66,27 @@ int main(){
     skip="VK_KHR_ray_query";assert(check().eligible());
     fail=true;assert(!check().eligible());
     vendor=0x1002;pipeline=accel=native=fail=false;skip="";
+    for(auto id:{0x731e,0x731f,0x7340}){
+        device=id;fp16=false;
+        assert(check().raster() && !check().rx5000Off());
+        fp16=true;
+        assert(check().rx5000Off() && !check().native() && !check().nativeOff());
+        skip="VK_KHR_pipeline_library";assert(check().raster() && !check().rx5000Off());skip="";
+        discrete=false;assert(!check().rx5000Off());discrete=true;
+        vendor=0x10de;assert(!check().rx5000Off());vendor=0x1002;
+        api=VK_API_VERSION_1_2;assert(!check().rx5000Off());api=VK_API_VERSION_1_3;
+        bda=false;assert(!check().rx5000Off());bda=true;
+        fail=true;assert(!check().rx5000Off());fail=false;
+    }
+    auto shared=check();
+    std::strcpy(shared.props.deviceName,"AMD Radeon Pro 5500M");assert(!shared.rx5000Off());
+    std::strcpy(shared.props.deviceName,"AMD Radeon RX 5500M");assert(shared.rx5000Off());
+    shared.props.deviceID=0x731e;
+    std::strcpy(shared.props.deviceName,"AMD TDC-150");assert(!shared.rx5000Off());
+    for(auto id:{0x67df,0x687f,0x7360,0x7341,0x15e7,0x73df}){
+        device=id;assert(!check().rx5000Off());
+    }
+    fp16=false;
     for(auto id:{0x67df,0x687f,0x731f,0x7340,0x66af}){
         device=id;
         assert(check().raster() && !check().eligible() && !check().native());

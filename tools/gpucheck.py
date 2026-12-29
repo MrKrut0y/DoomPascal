@@ -7,8 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
-VERSION='0.5.5'
-REPORT='gpu-check-055.txt'
+VERSION='0.5.6'
+REPORT='gpu-check-056.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
@@ -108,7 +108,7 @@ def check(root,home,off=False):
         probe=subprocess.run([root/'vkcheck.exe'],cwd=root,capture_output=True,
                              timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
         for line in probe.stdout.decode('ascii','replace').splitlines():
-            if line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','rt_off_available=','instance_error=')):
+            if line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','rt_off_available=','rx5000_fp16=','instance_error=')):
                 lines.append(line[:512])
         if probe.returncode not in (0,20):
             lines.append('probe_error='+str(probe.returncode))
@@ -127,9 +127,12 @@ def check(root,home,off=False):
                                 card,profiles[status],available))
         if probe.returncode!=0 or not choices:
             raise RuntimeError('No eligible GPU found.')
-        _,_,_,card,profile,available=min(choices)
+        _,_,index,card,profile,available=min(choices)
         if card:lines.append('selected='+card.split(' | ',1)[0])
-        if off and profile!='rt_off':
+        if (profile=='rt_off' and lines[index+1:index+2]==['rx5000_fp16=1']
+                and re.search(r'\| PCI 1002:(?:731e|731f|7340) \|',card)):
+            profile='rt_off_native'
+        elif off and profile!='rt_off':
             if not available:raise RuntimeError('RT Off requires a compatible GPU with Vulkan 1.3.')
             profile='rt_off_native' if profile=='native_rt' else 'rt_off'
         lines.append('profile='+profile)

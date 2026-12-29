@@ -97,7 +97,7 @@ static bool testGPU(VkPhysicalDevice gpu){
     if(capture())return info.queried && info.props.vendorID==0x1002 && !info.pipeline && !info.accel && info.address;
 #endif
 #ifdef NATIVE_OFF
-    return info.nativeOff();
+    return info.nativeOff() || info.rx5000Off();
 #else
     return info.raster() || info.pascalOff();
 #endif
@@ -378,6 +378,10 @@ void trace_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice g,VkPhysicalDeviceFeatu
 #else
     vkGetPhysicalDeviceFeatures2(g,p);record("features2 int16=%u",p->features.shaderInt16);chain(p->pNext);
 #endif
+#ifdef NATIVE_OFF
+    // Native FP16 is required and verified on this path, including RX 5000.
+    return;
+#endif
     if(!capture() || !testGPU(g))return;
     auto n=(VkBaseOutStructure*)p->pNext;
     if(!n || n->sType!=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES)return;
@@ -651,6 +655,11 @@ VkResult trace_vkCreateRayTracingPipelinesKHR(VkDevice d,VkDeferredOperationKHR 
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance,const char*);
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice,const char*);
+#ifdef AMD_RASTER
+} // extern "C"
+#include "startup_trace.hpp"
+extern "C" {
+#endif
 static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 #ifdef NATIVE_OFF
     // Instance lookup may return a loader trampoline even without device support.
@@ -661,6 +670,7 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 #endif
 #ifdef AMD_RASTER
     if(capture()){
+        if(real)if(auto fn=startupRoute(name))return fn;
         if(auto fn=amdRoute(name))return fn;
         if(strstr(name,"TraceRays") || strstr(name,"AccelerationStructure") || strstr(name,"RayTracing") || strstr(name,"DeferredOperation"))return nullptr;
         if(!strcmp(name,"vkCmdBindPipeline"))return (PFN_vkVoidFunction)trace_vkCmdBindPipeline;

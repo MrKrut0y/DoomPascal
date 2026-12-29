@@ -86,7 +86,52 @@ def summary(lines):
                 recent=list(recent), last_nonzero=list(errors), malformed_lines=malformed)
 
 
-def report(pid, tick):
+class Startup:
+    """Only copy Vulkan names, counters, IDs and numeric results into the JSON."""
+    def __init__(self):
+        self.calls = {}
+        self.pending = {}
+        self.recent = deque(maxlen=12)
+        self.errors = deque(maxlen=6)
+        self.malformed = 0
+        self.limited = self.presented = False
+
+    def read(self, stream):
+        for line in stream:
+            if not line.startswith('startup '):
+                yield line
+                continue
+            if line == 'startup limit\n':
+                self.limited = True
+                continue
+            m = re.fullmatch(r'startup begin id=(\d{1,6}) tid=(\d{1,10}) api=(vk[A-Za-z0-9]{1,90})\n',line)
+            if m:
+                key,tid,api = int(m[1]),int(m[2]),m[3]
+                if key in self.pending or not 0 < key <= 16384:
+                    self.malformed += 1
+                    continue
+                self.pending[key] = dict(id=key,thread=tid,api=api)
+                self.calls[api] = self.calls.get(api,0)+1
+                continue
+            m = re.fullmatch(r'startup end id=(\d{1,6}) result=(-?\d{1,10})\n',line)
+            if not m or int(m[1]) not in self.pending:
+                self.malformed += 1
+                continue
+            item = self.pending.pop(int(m[1]))
+            item['result'] = int(m[2])
+            self.recent.append(item)
+            if item['result'] < 0:
+                self.errors.append(item)
+            if item['api']=='vkQueuePresentKHR' and item['result'] in (0,1000001003):
+                self.presented = True
+
+    def finish(self):
+        return dict(calls=self.calls, first_present=self.presented, truncated=self.limited,
+                    incomplete_count=len(self.pending), incomplete=list(self.pending.values())[-8:],
+                    recent=list(self.recent), last_errors=list(self.errors), malformed_lines=self.malformed)
+
+
+def report(pid, tick, startup=None):
     if not pid or not tick:
         return {'status': 'no_graphics_log'}
     try:
@@ -97,7 +142,12 @@ def report(pid, tick):
         if path.is_symlink() or not path.is_file():
             return {'status': 'log_unavailable'}
         with path.open('r', encoding='ascii', errors='replace') as stream:
-            return summary(stream)
+            if startup is None:
+                return summary(stream)
+            trace = Startup()
+            graphics = summary(trace.read(stream))
+            startup.update(trace.finish())
+            return graphics
     except Exception:
         # Diagnostics must never prevent publishing the session report or rollback.
         return {'status': 'log_unavailable'}

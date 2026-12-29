@@ -32,7 +32,17 @@ with tempfile.TemporaryDirectory() as folder,redirect_stdout(io.StringIO()):
     vega=b'GPU 0 | Radeon | PCI 1002:15e7 | integrated\nstatus=rt_off\n'
     gtx=b'GPU 1 | GTX | PCI 10de:1b06\nstatus=candidate\nrt_off_available=1\n'
     rejected=b'GPU 1 | other | PCI 8086:0000\nstatus=unsupported_vendor\n'
+    navi=b'GPU 0 | Radeon RX 5700 XT | PCI 1002:731f | Vulkan 1.4.315 | driver 8388961\nstatus=rt_off\n'
+    fp16=navi+b'rx5000_fp16=1\n'
     for details,off,expected,nvidia in [
+            *((record.replace(b'731f',pci).replace(b'5700 XT',model),off,expected,False)
+              for pci,model in [(b'7340',b'5300M'),(b'7340',b'5500 XT'),(b'731f',b'5600M'),
+                                (b'731f',b'5700 XT'),(b'731e',b'5700B')]
+              for record,expected in [(navi,'rt_off'),(fp16,'rt_off_native')]
+              for off in [False,True]),
+            (fp16+gtx,True,'rt_off',True),(vega+fp16,False,'rt_off_native',False),
+            (fp16.replace(b'1002:',b'10de:'),False,'rt_off',True),
+            (fp16.replace(b'731f',b'67df'),False,'rt_off',False),
             (igpu,False,'native_rt',False),(igpu,True,'rt_off_native',False),
             (vega,False,'rt_off',False),(igpu+gtx,False,'pascal',True),
             (gtx+igpu,True,'rt_off',True),(vega+rejected,False,'rt_off',False)]:

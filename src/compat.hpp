@@ -7,7 +7,7 @@ namespace compat {
 struct Info {
     VkPhysicalDeviceProperties props{};
     bool queried=false, pipeline=false, accel=false, deferred=false, address=false;
-    bool query=false, fp16=false, mesh=false, swap=false;
+    bool query=false, fp16=false, mesh=false, swap=false, pipelineLibrary=false;
     const char* status() const {
         if(!queried)return "probe_failed";
         if(props.vendorID!=0x10de && props.vendorID!=0x1002)return "unsupported_vendor";
@@ -32,6 +32,24 @@ struct Info {
     bool raster() const {return !std::strcmp(status(),"rt_off");}
     bool native() const {return !std::strcmp(status(),"rt_performance");}
     bool nativeOff() const {return native() && props.apiVersion>=VK_API_VERSION_1_3;}
+    // Windows RX 5000. The native path forwards pipeline_library to the driver.
+    bool rx5000Off() const {
+        if(props.vendorID!=0x1002 || props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||
+           !fp16 || !pipelineLibrary || !raster())return false;
+        switch(props.deviceID){
+        case 0x731e: case 0x731f: // RX 5600 / 5700, including mobile and OEM
+        case 0x7340:             // RX 5300 / 5500
+            break;
+        default:return false;
+        }
+        // Some PCI IDs are shared with Radeon Pro or TDC boards.
+        char name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE]{};
+        for(size_t i=0;i+1<sizeof(name) && props.deviceName[i];++i){
+            const char c=props.deviceName[i];
+            name[i]=(c>='a' && c<='z')?char(c-'a'+'A'):c;
+        }
+        return !std::strstr(name," PRO ") && !std::strstr(name,"TDC-");
+    }
     bool pascalOff() const {return eligible() && props.apiVersion>=VK_API_VERSION_1_3;}
     bool eligible() const {return !std::strcmp(status(),"candidate");}
 };
@@ -54,6 +72,7 @@ inline Info inspect(VkPhysicalDevice gpu,PFN_vkGetPhysicalDeviceProperties prope
         };
         i.deferred=has("VK_KHR_deferred_host_operations");
         i.swap=has("VK_KHR_swapchain");
+        i.pipelineLibrary=has("VK_KHR_pipeline_library");
         VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceRayTracingPipelineFeaturesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};

@@ -1,0 +1,76 @@
+// Issue #12 regression, mock Windows driver. No window, hardware or game needed.
+#define LIVE 1
+#define PORTABLE 1
+#define CAPTURE 1
+#define LAUNCHER_TEST 1
+#define PIPELINE_TEST 1
+#define MESH_CHECK 1
+#define AMD_RASTER 1
+#define NATIVE_OFF 1
+#include "../src/proxy.cpp"
+#include <cassert>
+#include <cstdlib>
+static uint32_t device;
+
+extern "C" {
+void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice, VkPhysicalDeviceProperties* p){
+    *p={};p->vendorID=0x1002;p->deviceID=device;
+    p->deviceType=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;p->apiVersion=VK_API_VERSION_1_3;
+}
+VkResult VKAPI_CALL vkEnumerateDeviceExtensionProperties(VkPhysicalDevice,const char*,uint32_t* n,VkExtensionProperties* out){
+    if(out){
+        assert(*n>=2);
+        strcpy(out[0].extensionName,"VK_KHR_pipeline_library");
+        strcpy(out[1].extensionName,"VK_KHR_swapchain");
+    }
+    *n=2;return VK_SUCCESS;
+}
+void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice,VkPhysicalDeviceFeatures2* f){
+    auto v=static_cast<VkPhysicalDeviceVulkan12Features*>(f->pNext);
+    assert(v->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+    v->shaderFloat16=v->bufferDeviceAddress=VK_TRUE;
+}
+VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice,const VkDeviceCreateInfo* ci,const VkAllocationCallbacks*,VkDevice* d){
+    auto v=static_cast<const VkPhysicalDeviceVulkan12Features*>(ci->pNext);
+    assert(v->shaderFloat16 && !v->pNext);
+    assert(ci->enabledExtensionCount==1 && !strcmp(ci->ppEnabledExtensionNames[0],"VK_KHR_swapchain"));
+    *d=(VkDevice)2;return VK_SUCCESS;
+}
+VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice,const VkSwapchainCreateInfoKHR*,const VkAllocationCallbacks*,VkSwapchainKHR* out){
+    *out=(VkSwapchainKHR)3;return VK_SUCCESS;
+}
+VkResult VKAPI_CALL vkGetSwapchainImagesKHR(VkDevice,VkSwapchainKHR,uint32_t*,VkImage*){
+    // Exit before returning a result, as in an abruptly terminated game.
+    ExitProcess(0);
+}
+PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice,const char* key){
+    if(!strcmp(key,"vkCreateSwapchainKHR"))return (PFN_vkVoidFunction)vkCreateSwapchainKHR;
+    if(!strcmp(key,"vkGetSwapchainImagesKHR"))return (PFN_vkVoidFunction)vkGetSwapchainImagesKHR;
+    return nullptr;
+}
+}
+int main(int argc,char** argv){
+    assert(argc==2);
+    device=std::strtoul(argv[1],nullptr,16);
+    assert(capture());
+    auto gpu=(VkPhysicalDevice)1;
+    VkExtensionProperties list[12]{};uint32_t count=12;
+    assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS);
+    assert(!has(list,count,"VK_NV_mesh_shader"));
+    VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    v.shaderFloat16=VK_TRUE;
+    VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&v};
+    const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query"};
+    ci.enabledExtensionCount=2;ci.ppEnabledExtensionNames=names;
+    VkDevice d{};
+    assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
+    assert(v.shaderFloat16 && ci.enabledExtensionCount==2);
+    auto get=(PFN_vkGetSwapchainImagesKHR)trace_vkGetDeviceProcAddr(d,"vkGetSwapchainImagesKHR");
+    assert(get && !trace_vkGetDeviceProcAddr(d,"vkCreateImage"));
+    VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    sc.imageExtent={1920,1080};sc.presentMode=VK_PRESENT_MODE_FIFO_KHR;
+    VkSwapchainKHR swap{};
+    assert(startup_vkCreateSwapchainKHR(d,&sc,nullptr,&swap)==VK_SUCCESS);
+    get(d,swap,&count,nullptr);
+    return 1;
+}

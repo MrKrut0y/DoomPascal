@@ -51,7 +51,13 @@ def test(folder):
     with rtstats.session(queue) as stats:
         subprocess.run([exe,'+r_allowRayTracingOnOlderGPUs','1'],cwd=folder,timeout=45,check=True)
         pid,tick=stats.graphics_log()
-        report=pipeline_trace.report(pid,tick)
+        startup={}
+        report=pipeline_trace.report(pid,tick,startup)
+        assert not startup['incomplete_count'] and not startup['last_errors']
+        assert not startup['malformed_lines'] and not startup['first_present']
+        assert startup['calls']['vkCreateInstance']==startup['calls']['vkCreateDevice']==1
+        assert startup['calls']['vkCreateShaderModule']==2
+        assert startup['calls']['vkCreateGraphicsPipelines']==8
         print(json.dumps(report)[:680])
         assert report['started']==report['successful']==report['returned']==8
         assert not report['incomplete_count'] and not report['malformed_lines']
@@ -76,8 +82,8 @@ def test(folder):
     pascal.tr.select('rt_off')
     pascal.busy=lambda:False
     subprocess.run([*flags,'tests/graphics_interrupted.cpp','build/libreal.a','-o',exe],check=True)
-    def launch():
-        child=subprocess.Popen([exe],cwd=folder)
+    def launch(*args):
+        child=subprocess.Popen([exe,*args],cwd=folder)
         assert child.wait(timeout=15)==0
         return child
     with rtstats.session(queue) as stats:
@@ -100,6 +106,26 @@ def test(folder):
     assert data['recent'][-1]['id']==5 and data['recent'][-1]['thread']!=unfinished['thread']
     assert str(folder) not in raw and '"module"' not in raw and '"device"' not in raw
     print('PASS: simulated interruption, pending ID 4, last completed ID 5, distinct results and JSON')
+
+    subprocess.run([*flags,'tests/startup_interrupted.cpp','build/libreal.a','-o',exe],check=True)
+    pascal.tr.select('rt_off_native')
+    for pci in ('731e','731f','7340'):
+        with rtstats.session(queue) as stats:
+            try:
+                pascal.pump(lambda:launch(pci),lambda *args:None,lambda:0,0,0,stats)
+            except RuntimeError as exc:
+                assert 'Direct launch ended early' in str(exc)
+            else:
+                raise AssertionError('Missing startup exit warning')
+        raw=(pascal.HOME/'evidence/last-session-off.json').read_text()
+        result=json.loads(raw)
+        assert result['graphics_pipelines']['started']==0
+        trace=result['vulkan_startup']
+        assert not trace['first_present'] and not trace['truncated']
+        assert trace['incomplete_count']==1 and trace['incomplete'][0]['api']=='vkGetSwapchainImagesKHR'
+        assert trace['recent'][-1]['api']=='vkCreateSwapchainKHR' and trace['recent'][-1]['result']==0
+        assert str(folder) not in raw and 'device=' not in raw
+        print(f'PASS: mock RX 5000 ({pci}), requested FP16 retained, pre-shader interruption recorded')
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(dir=root/'build') as directory:

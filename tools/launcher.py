@@ -1,4 +1,4 @@
-"""DoomPascal 0.5.5 console launcher for Windows."""
+"""DoomPascal 0.5.6 console launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt
@@ -75,6 +75,11 @@ def report(event, *counts):
         return
     if event == 'preloaded':
         print(text('Preloaded {} verified shaders in {} s.', 'Проверено и загружено в память шейдеров: {} за {} с.').format(*counts),flush=True)
+        return
+    if event == 'no_frame':
+        print(text('No frame was recorded. Vulkan startup report saved to',
+                   'Вывод кадров не зафиксирован. Отчёт о запуске Vulkan сохранён в файле'),
+              counts[0],flush=True)
         return
     if event == 'summary':
         print(text('\nMemory: {}   Disk: {}   Converted: {}   Errors: {}',

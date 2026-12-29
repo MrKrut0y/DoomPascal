@@ -61,10 +61,13 @@ for mode in selected:
         # Dedicated RT Off proxy. The pinned game imports only Vulkan 1.3 loader symbols.
         subset={n:allvk[n] for n in Path('tools/vk13.txt').read_text().splitlines()}
         amd_wrapped=wrapped | set('vkCmdBindDescriptorSets vkCmdPushConstants vkCreatePipelineLayout vkCreateDescriptorSetLayout vkCreateDescriptorPool vkUpdateDescriptorSets vkCreateBuffer vkCmdPipelineBarrier2 vkCmdPipelineBarrier vkCmdWriteTimestamp vkCmdWriteTimestamp2 vkCreateQueryPool vkDestroyQueryPool vkGetQueryPoolResults vkCmdCopyQueryPoolResults'.split())
-        assert amd_wrapped<=subset.keys()
+        import startup_registry
+        startup_registry.generate(headers.parent/'registry/vk.xml',out/'startup.inc',amd_wrapped)
+        assert (amd_wrapped | startup_registry.COMMANDS)<=subset.keys()
         lines=['LIBRARY "vulkan-1.dll"','EXPORTS']
         for name,ordinal in subset.items():
             target='trace_'+name if name in amd_wrapped else f'"vulkan-1_real".{name}'
+            if name in startup_registry.COMMANDS:target='startup_'+name
             lines.append(f'{name}={target} @{ordinal}')
         (out/'amd.def').write_text(chr(10).join(lines)+chr(10))
         amd_flags=['-DAMD_RASTER=1','-DLAUNCHER_TEST=1','-DCAPTURE=1','-DPIPELINE_TEST=1','-DMESH_CHECK=1','-DCOLLECT=1',*extra]
@@ -76,7 +79,8 @@ for mode in selected:
                 if lib.dll.lower()==b'vulkan-1_real.dll':
                     assert all(x.name.decode() in subset for x in lib.imports)
             for sym in pe.DIRECTORY_ENTRY_EXPORT.symbols:
-                if sym.name.decode() not in amd_wrapped:assert sym.forwarder==b'vulkan-1_real.'+sym.name
+                if sym.name.decode() not in amd_wrapped|startup_registry.COMMANDS:assert sym.forwarder==b'vulkan-1_real.'+sym.name
+                else:assert sym.forwarder is None
         amd_build('amd.dll')
         amd_build('off-native.dll','-DNATIVE_OFF=1')
         if '--lab-check' in sys.argv:
