@@ -18,7 +18,10 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         for target,expected in [(other,'not_attached'),(game,'native_avx2')]:
             with rtstats.session(queue,native=profile=='native') as stats:
                 subprocess.run([target,'+r_allowRayTracingOnOlderGPUs','1'],env=env,cwd=tmp,check=True,timeout=20)
+                stats.progress(queue,0)
+                live=json.loads((queue.parent.parent/'evidence/cpu-lab-2.json').read_text())
+                assert live['phase']=='running'
                 data=stats.cpu()
                 assert data['mode']==expected and not data['emulated_vpcmpeqd'],data
-            assert json.loads((queue.parent.parent/'evidence/cpu-lab-1.json').read_text())==data
+            assert json.loads((queue.parent.parent/'evidence/cpu-lab-2.json').read_text())==dict(data,phase='finished',present_calls=0)
         print('PASS',profile,'native AVX2 and launcher isolation')

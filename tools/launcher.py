@@ -226,7 +226,7 @@ def main():
     args = parser.parse_args()
     if args.cpu_test:
         if len(sys.argv)!=2:parser.error('--cpu-test must be used alone')
-        print('DoomPascal CPU Lab 1 | Windows x64 | VPCMPEQD',flush=True)
+        print('DoomPascal CPU Lab 2 | Windows x64 | AVX2 + FMA3',flush=True)
         return subprocess.run([str(pascal.ROOT/'cpu-test.exe')],cwd=pascal.ROOT).returncode
     if args.disable_updates or args.enable_updates:
         if len(sys.argv)!=2:
@@ -249,7 +249,7 @@ def main():
     if args.restore and args.no_intro:
         parser.error('--restore must be used alone')
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal CPU Lab 1 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
+    print('DoomPascal CPU Lab 2 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=not sys.argv[1:] and sys.stdin.isatty()
     options={}
     if interactive:
@@ -265,8 +265,8 @@ def main():
     elif args.direct or args.steam or args.xbox:
         options['mode']='xbox' if args.xbox else 'direct' if args.direct else 'steam'
     if action=='play':
-        print(text('Experimental AVX fallback for VPCMPEQD registers only. Self-test: --cpu-test',
-                   'Экспериментальная замена только регистровой VPCMPEQD. Самопроверка: --cpu-test'))
+        print(text('Experimental CPU fallback. Load times may increase significantly. Self-test: --cpu-test',
+                   'Экспериментальная эмуляция CPU. Загрузка может занять больше времени. Самопроверка: --cpu-test'))
         options['confirm']=confirm_build
         print(text('Keep this console open until the game exits and the original files are restored.',
                    'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)

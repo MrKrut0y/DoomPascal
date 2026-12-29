@@ -4,12 +4,19 @@
 #include <random>
 #include <array>
 #include <cassert>
-using Vec=std::array<uint32_t,8>;
+using TestVec=std::array<uint32_t,8>;
 
 // This marker and the bridge exist only in the separate test program.
 // On AVX-only hardware the test executes the real AVX2 instruction and faults there.
-extern "C" char marker,comparison;
-extern "C" void run_compare(const Vec*,const Vec*,Vec*,int);
+extern "C" char marker,comparison,fmarker,fcompare[];
+extern "C" void run_fma(const TestVec*,TestVec*,int);
+asm(".text\nrun_fma:\n"
+    "vmovdqu 32(%rcx),%ymm3\nvmovdqu 64(%rcx),%ymm4\n"
+    "xor %eax,%eax\ntest %r8d,%r8d\njz fcompare\n"
+    "fmarker: ud2\n"
+    "fcompare: vfmadd213ps (%rcx,%rax,1),%xmm4,%xmm3\n"
+    "vmovdqu %ymm3,(%rdx)\nvzeroupper\nret\n");
+extern "C" void run_compare(const TestVec*,const TestVec*,TestVec*,int);
 asm(".text\nrun_compare:\n"
     "vmovdqu (%rcx),%ymm0\nvmovdqu (%rdx),%ymm2\n"
     "test %r9d,%r9d\njz comparison\n"
@@ -18,17 +25,15 @@ asm(".text\nrun_compare:\n"
     "vmovdqu %ymm2,(%r8)\nvmovdqu %ymm0,32(%r8)\nvzeroupper\nret\n");
 
 static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
+    auto addr=p->ExceptionRecord->ExceptionAddress;
     if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
-       p->ExceptionRecord->ExceptionAddress!=&marker) return EXCEPTION_CONTINUE_SEARCH;
+       (addr!=&marker && addr!=&fmarker))return EXCEPTION_CONTINUE_SEARCH;
     auto record=*p->ExceptionRecord;
-    record.ExceptionAddress=&comparison;
+    record.ExceptionAddress=addr==&marker?&comparison:fcompare;
     EXCEPTION_POINTERS test{&record,p->ContextRecord};
-    test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(&comparison);
+    test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(record.ExceptionAddress);
     LONG result=cpu_lab::on_fault(&test);
-    if(result!=EXCEPTION_CONTINUE_EXECUTION){
-        // Safe test failure. Skip the compare and report the mismatch below.
-        test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(&comparison)+4;
-    }
+    if(result!=EXCEPTION_CONTINUE_EXECUTION)test.ContextRecord->Rip+=addr==&marker?4:6;
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 
@@ -49,22 +54,27 @@ int main(){
             assert(decode(shortop,4,op) && op.dst==d && op.lhs==l && op.rhs==r && op.size==4);
         }
         bytes[4]&=0x3f;
-        assert(!decode(bytes,5,op));
+        assert(decode(bytes,5,op)==((r&7)!=4 && (r&7)!=5));
     }
     for(unsigned i=0;i<256;++i){
         unsigned char bad[]={0xc5,0xfd,(unsigned char)i,0xd2};
-        assert(decode(bad,4,op)==(i==0x76));
+        if(decode(bad,4,op))assert(op.size==4 && op.kind!=Kind::invalid);
     }
+    const unsigned char incomplete[]={0xc4,0xe2,0x59,0xa8,0x1c};
+    assert(!decode(incomplete,5,op));
+    assert(decode(reinterpret_cast<const unsigned char*>(fcompare),6,op) && op.kind==Kind::fma && op.size==6 && op.memory);
     CONTEXT empty{};
     assert(!apply(empty,Op{2,0,2,4}));
-    std::puts("PASS decoder: 6144 register forms, length checks, other opcodes and memory rejected");
+    std::puts("PASS decoder: 6144 VPCMPEQD register forms and FMA3 memory decoding");
     LONG64 stats[field_count]{};
     start(stats);
     const bool hw=stats[state]==native;
+    const bool hf=__builtin_cpu_supports("fma");
+    if(hw && !hf){std::puts("AVX2 without FMA3 is outside this test profile");return 2;}
     if(!hw && stats[state]!=enabled){std::puts("AVX or Windows extended state unavailable");return 2;}
     std::puts(hw?"AVX2=yes, using a test-only exception marker":"AVX2=no, using the real processor exception");
     PVOID test=nullptr;
-    if(hw){
+    if(hw || hf){
         image=GetModuleHandleW(nullptr);
         counters=stats;
         test=AddVectoredExceptionHandler(1,bridge);
@@ -73,7 +83,7 @@ int main(){
     std::mt19937 gen(3470);
     constexpr unsigned trials=16384;
     for(unsigned i=0;i<trials;++i){
-        Vec x{},y{},expect{},dst[2]{},ref[2]{};
+        TestVec x{},y{},expect{},dst[2]{},ref[2]{};
         for(unsigned j=0;j<8;++j){
             x[j]=i?gen():0;
             y[j]=i && ((i>>j)&1)?(x[j]^(gen()|1u)):x[j];
@@ -86,8 +96,24 @@ int main(){
             return 4;
         }
     }
+    for(unsigned i=0;i<4096;i++){
+        TestVec inputs[3]{},result{},reference{},expected{};
+        for(int j=0;j<8;++j){
+            auto a=int32_t(gen()%101)-50,b=int32_t(gen()%101)-50,c=int32_t(gen()%101)-50;
+            inputs[0][j]=uint32_t(0); // source in memory
+            float vals[4]={float(c),float(a),float(b),j<4?float(a*b+c):0.f};
+            for(int k=0;k<3;k++)std::memcpy(&inputs[k][j],vals+k,4);
+            std::memcpy(&expected[j],vals+3,4);
+        }
+        if(hf)run_fma(inputs,&reference,0);
+        run_fma(inputs,&result,hf);
+        if(result!=expected || (hf && reference!=result) || stats[fmas]!=i+1){
+            std::printf("FAIL FMA3 memory trial %u, context errors=%lld\n",i,stats[bad_context]);return 5;
+        }
+    }
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
+    std::printf("PASS VFMADD213PS memory exceptions=%lld incorrect=0, FMA3 hardware=%s\n",stats[fmas],hf?"yes (test marker)":"no (real fault)");
     return 0;
 }

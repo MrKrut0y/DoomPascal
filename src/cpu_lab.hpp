@@ -1,49 +1,82 @@
 #pragma once
-// CPU Lab 1. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 2. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
 #include <cstring>
-#include <emmintrin.h>
+#include "vector_apply.hpp"
 namespace cpu_lab {
-enum Field { state, handled, unknown, bad_context, first_opcode, field_count };
+enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, field_count=first_opcode+4*3 };
 enum State { inactive, native, missing_avx, enabled, unavailable };
-struct Op { unsigned dst, lhs, rhs, size; };
 
-// Only VEX.256.66.0F.WIG 76 /r with a register source. Never fetch operands from memory.
-inline bool decode(const unsigned char* p, unsigned size, Op& op) noexcept {
-    if (size < 4 || (p[0]!=0xc5 && p[0]!=0xc4)) return false;
-    const unsigned ext=p[0]==0xc4;
-    if (ext && (size<5 || (p[1]&31)!=1)) return false;
-    unsigned vex=p[1+ext], modrm=p[3+ext];
-    if ((vex&7)!=5 || p[2+ext]!=0x76 || (modrm&0xc0)!=0xc0) return false;
-    op={((modrm>>3)&7) | ((p[1]&128)?0u:8u), ((vex>>3)^15u)&15,
-        (modrm&7) | ((ext && !(p[1]&32))?8u:0u), 4+ext};
-    return true;
-}
-
-inline void compare(M128A* bank, const Op& op) noexcept {
-    // Read both sources before writing, including when dst aliases either input.
-    __m128i a,b;
-    std::memcpy(&a, bank+op.lhs,16);
-    std::memcpy(&b, bank+op.rhs,16);
-    auto out=_mm_cmpeq_epi32(a,b);
-    std::memcpy(bank+op.dst,&out,16);
-}
-inline bool apply(CONTEXT& c,const Op& op) noexcept {
-    constexpr DWORD need=CONTEXT_FLOATING_POINT|CONTEXT_CONTROL|0x40; // CONTEXT_XSTATE on x64
+inline bool apply(CONTEXT& c, const Op& o) noexcept {
+    constexpr DWORD basic=CONTEXT_INTEGER|CONTEXT_CONTROL;
+    if ((c.ContextFlags&basic)!=basic || o.kind==Kind::invalid) return false;
+    if (o.kind==Kind::bmi || o.kind==Kind::movbe){
+        if(!general(c,o))return false;
+        c.Rip+=o.size;
+        return true;
+    }
+    constexpr DWORD need=CONTEXT_FLOATING_POINT|0x40;
     DWORD64 mask=0;
     DWORD n=0;
     if ((c.ContextFlags&need)!=need || !GetXStateFeaturesMask(&c,&mask)) return false;
     auto high=static_cast<M128A*>(LocateXStateFeature(&c,XSTATE_AVX,&n));
     if (!high || n<16*sizeof(M128A)) return false;
-    if (!(mask&XSTATE_MASK_AVX)) {
-        if (!SetXStateFeaturesMask(&c,mask|XSTATE_MASK_AVX)) return false;
+    auto read=[&](unsigned id){
+        Vec value{};
+        std::memcpy(value.v,c.FltSave.XmmRegisters+id,16);
+        if(mask&XSTATE_MASK_AVX)std::memcpy(value.v+16,high+id,16);
+        return value;
+    };
+    Vec a=read(o.lhs),out=read(o.dst),b{};
+    unsigned dest=o.dst;
+    uint32_t csr=c.MxCsr;
+    if(o.kind==Kind::gather){
+        auto idx=read(o.index);
+        auto base=address(c,o);
+        for(unsigned i=0;i<o.width/4;i++){
+            if(a.get<int32_t>(i)>=0)continue;
+            auto addr=base+(uint64_t(int64_t(idx.get<int32_t>(i)))<<o.scale);
+            if(!readOperand(addr,out.v+i*4,4))return false;
+        }
+    }else{
+        if(o.memory){
+            if(!readOperand(address(c,o),b.v,o.bytes))return false;
+        }else b=read(o.rhs);
+        if(o.kind==Kind::fma){
+            // Preserve caller rounding mode, DAZ and FTZ. Decline unmasked FP traps.
+            if((csr&0x1f80)!=0x1f80)return false;
+            if(o.wide)muladd<uint64_t>(o,out,a,b,csr);
+            else muladd<uint32_t>(o,out,a,b,csr);
+        }else if(o.map==1 && o.code==0xd7){
+            uint32_t bits=0;
+            for(unsigned i=0;i<32;++i)bits|=uint32_t(b.v[i]>>7)<<i;
+            reg(c,o.dst)=bits;c.Rip+=o.size;
+            return true;
+        }else if(o.map==3 && o.code==0x39){
+            dest=o.rhs;
+            Vec src=out;
+            out={};
+            std::memcpy(out.v,src.v+(o.imm&1)*16,16);
+        }else{
+            if(!integer(o,a,b,out))return false;
+            if(o.map==1 && o.code==0x72)dest=o.lhs;
+        }
+    }
+    if(o.width==16)std::memset(out.v+16,0,16);
+    if(!(mask&XSTATE_MASK_AVX)){
+        if(!SetXStateFeaturesMask(&c,mask|XSTATE_MASK_AVX))return false;
         std::memset(high,0,16*sizeof(M128A));
     }
-    compare(c.FltSave.XmmRegisters,op);
-    compare(high,op);
-    c.Rip+=op.size;
+    if(o.kind==Kind::gather){
+        std::memset(c.FltSave.XmmRegisters+o.lhs,0,16);
+        std::memset(high+o.lhs,0,16);
+    }
+    std::memcpy(c.FltSave.XmmRegisters+dest,out.v,16);
+    std::memcpy(high+dest,out.v+16,16);
+    c.MxCsr=c.FltSave.MxCsr=csr;
+    c.Rip+=o.size;
     return true;
 }
 inline State detect() noexcept {
@@ -67,20 +100,30 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
        !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY)) ||
        (region.Protect&PAGE_GUARD)) return EXCEPTION_CONTINUE_SEARCH;
     const auto left=reinterpret_cast<uintptr_t>(region.BaseAddress)+region.RegionSize-c.Rip;
-    unsigned size=left>5?5:unsigned(left);
+    unsigned size=left>15?15:unsigned(left);
     Op op{};
     if(!decode(p,size,op)){
         InterlockedIncrement64(counters+unknown);
-        LONG64 value=0;
-        for(unsigned i=0;i<size;i++) value=(value<<8)|p[i];
-        InterlockedCompareExchange64(counters+first_opcode,value,0);
+        LONG64 bytes[2]{};
+        std::memcpy(bytes,p,size);
+        for(unsigned i=first_opcode;i<field_count;i+=3){
+            auto cell=counters+i;
+            auto was=InterlockedCompareExchange64(cell,-1,0);
+            if(!was){
+                cell[1]=bytes[0];cell[2]=bytes[1];
+                InterlockedExchange64(cell,LONG64(size));break;
+            }
+            if(was==size && cell[1]==bytes[0] && cell[2]==bytes[1])break;
+        }
         return EXCEPTION_CONTINUE_SEARCH;
     }
     if(!apply(c,op)){
         InterlockedIncrement64(counters+bad_context);
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    InterlockedIncrement64(counters+handled);
+    const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
+        op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
+    InterlockedIncrement64(counters+category);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 inline void start(volatile LONG64* report) noexcept {

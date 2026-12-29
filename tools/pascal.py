@@ -250,6 +250,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                 notify('running',total+warm,cached+warm,errors)
             if now-last>1:
                 last=now
+                stats.progress(tr.queue,now-start)
                 running=game_running(child,now-start)
                 if running is None:
                     active=False
@@ -271,9 +272,9 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-lab1-off.json' if tr.raster else 'last-session-lab1.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-lab2-off.json' if tr.raster else 'last-session-lab2.json'),payload)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-session-lab1-off.json'))
+                        notify('no_frame',str(HOME/'evidence'/'last-session-lab2-off.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
@@ -302,6 +303,7 @@ def native_session(launch,notify,baseline):
         samples=[]
         while True:
             elapsed=time.monotonic()-start
+            stats.progress(tr.queue,elapsed)
             samples.append([round(elapsed,3),stats.presents()])
             running=game_running(child,elapsed)
             if running is None:
@@ -314,8 +316,8 @@ def native_session(launch,notify,baseline):
                 report=dict(version=gpucheck.VERSION,mode=name,profile=summary,
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
-                atomic(HOME/'evidence'/('lab1-'+name+'.json'),data)
-                atomic(HOME/'evidence/last-session-lab1.json',data)
+                atomic(HOME/'evidence'/('lab2-'+name+'.json'),data)
+                atomic(HOME/'evidence/last-session-lab2.json',data)
                 notify('rt_done',summary,baseline)
                 return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:

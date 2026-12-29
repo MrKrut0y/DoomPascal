@@ -16,7 +16,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<5Q")
+CPU=struct.Struct("<20Q")
 LOG_ID=struct.Struct('<2Q')
 LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
@@ -31,11 +31,45 @@ class Session:
         return LOG_ID.unpack_from(self.view,LOG_OFFSET)
 
     def cpu(self):
-        state,handled,unknown,invalid,opcode=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
+        result=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
+        state,handled,unknown,invalid,fma,avx2,bmi,movbe=result[:8]
+        samples=[]
+        for i in range(8,20,3):
+            size,low,high=result[i:i+3]
+            if 0<size<=15:
+                samples.append(struct.pack('<QQ',low,high)[:size].hex())
         return dict(mode={0:'not_attached',1:'native_avx2',2:'avx_unavailable',
                           3:'avx_fallback',4:'handler_unavailable'}.get(state,'unknown'),
-                    emulated_vpcmpeqd=handled,unsupported=unknown,missing_context=invalid,
-                    first_unknown_bytes=f'{opcode:010x}' if unknown else None)
+                    emulated_vpcmpeqd=handled,emulated_fma3=fma,emulated_other_avx2=avx2,
+                    emulated_bmi=bmi,emulated_movbe=movbe,
+                    unsupported=unknown,missing_context_or_operand=invalid,
+                    unknown_instruction_windows=samples)
+
+    def save_cpu(self,queue,final=False):
+        report=self.cpu()
+        report['phase']='finished' if final else 'running'
+        report['present_calls']=self.presents()
+        dest=queue.parent.parent/'evidence'/'cpu-lab-2.json'
+        try:
+            dest.parent.mkdir(exist_ok=True,parents=True)
+            temp=dest.with_suffix('.tmp')
+            temp.write_text(json.dumps(report,indent=2),encoding='utf8')
+            temp.replace(dest)
+        except OSError:
+            if final:print('CPU Lab 2 report could not be saved.',flush=True)
+            return
+        if final or report['mode']=='avx_fallback':
+            print('CPU Lab 2',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+                  '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
+                  '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
+                  '| unsupported:',report['unsupported'],'| context/operand errors:',
+                  report['missing_context_or_operand'],flush=True)
+        if final:print(dest.absolute(),flush=True)
+
+    def progress(self,queue,elapsed):
+        if elapsed>=getattr(self,'next_report',0):
+            self.next_report=elapsed+10
+            self.save_cpu(queue)
 
     def off_counts(self):
         v=dict(zip(FIELDS,COUNTERS.unpack_from(self.view)))
@@ -66,15 +100,4 @@ def session(queue,native=False,baseline=False):
             yield Session(view)
         finally:
             locator.unlink(missing_ok=True)
-            report=Session(view).cpu()
-            dest=queue.parent.parent/'evidence'/'cpu-lab-1.json'
-            try:
-                dest.parent.mkdir(exist_ok=True,parents=True)
-                temp=dest.with_suffix('.tmp')
-                temp.write_text(json.dumps(report,indent=2),encoding='utf8')
-                temp.replace(dest)
-                print('CPU Lab 1',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
-                      '| unsupported:',report['unsupported'],'| context errors:',report['missing_context'],flush=True)
-                print(dest.absolute(),flush=True)
-            except OSError:
-                print('CPU Lab 1 report could not be saved.',flush=True)
+            Session(view).save_cpu(queue,final=True)
