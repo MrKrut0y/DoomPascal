@@ -25,12 +25,11 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
             a=stats.lab()['target']
             print(mode,a,flush=True)
             watch=stats.lab()['startup_watch']
-            assert watch['enabled'] and watch['access_violations']==2 and watch['last_access']=='read'
+            assert watch['enabled'] and watch['access_violations']==2 and watch['last_access']=='execute' and watch['execute_target']=='null'
             assert 0<=watch['first_us']<watch['last_us']<=watch['end_us'] and watch['last_thread']
-            assert a['eligible']==a['entered']==a['returned']==(3 if mode==1 else 2) and a['nonzero']==1
-            assert a['applied']==[3,1,0,0][mode-1] and a['fragment_failures']==int(mode==2)
+            assert a['eligible']==a['entered']==a['returned']==2 and a['nonzero']==1
+            assert a['applied']==0 and a['fragment_failures']==0
             g=pipeline_trace.report(*stats.graphics_log())
-            assert g['failed']==1 and g['successful']==2 and len(g['target_calls'])==(3 if mode==1 else 2)
-            if mode==1:assert g['target_calls'][-1]['target_action']=='no_opt_extra'
-            if mode==2:assert g['target_calls'][1]['target_action']=='original_after_failure'
-print('PASS production pair, cleanup, fallback and error reporting')
+            assert g['failed']==1 and g['successful']==2 and len(g['target_calls'])==2
+            assert all(c['target_action']=='control' for c in g['target_calls'])
+print('PASS unmodified pipelines, null execute diagnosis and error reporting')

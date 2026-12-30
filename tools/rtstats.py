@@ -18,7 +18,9 @@ COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 LOG_ID=struct.Struct('<2Q')
 LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
-LAB=struct.Struct('<27Q')
+COMMANDS=('vkCmdSetFragmentShadingRateKHR','vkCmdPipelineBarrier2KHR','vkCmdSetEvent2KHR',
+          'vkCmdResetEvent2KHR','vkCmdWaitEvents2KHR','vkCmdWriteTimestamp2KHR','vkQueueSubmit2KHR')
+LAB=struct.Struct('<36Q')
 LAB_OFFSET=LOG_OFFSET+LOG_ID.size
 class Session:
     def __init__(self, view):
@@ -26,7 +28,8 @@ class Session:
 
     def lab(self):
         (mode,launcher,game,flags,pci,serial,half,pairs,eligible,applied,fail,entered,returned,failed,
-         before,after,seen,enabled,freq,start,end,busy,count,first,last,tid,kind)=LAB.unpack_from(self.view,LAB_OFFSET)
+         before,after,seen,enabled,freq,start,end,busy,count,first,last,tid,kind,
+         target,sync,added,missing,bridged,called,fixed,nondefault,sync_calls)=LAB.unpack_from(self.view,LAB_OFFSET)
         def micros(t):
             return (t-start)*1000000//freq if freq and start and t>=start else None
         watch=dict(enabled=bool(enabled),origin='game_vulkan_startup',end_us=micros(end),
@@ -34,11 +37,18 @@ class Session:
         if count and not busy:
             watch.update(first_us=micros(first),last_us=micros(last),last_thread=tid,
                          last_access={0:'read',1:'write',8:'execute'}.get(kind,'unknown'))
+            if kind==8:watch['execute_target']={1:'null',2:'low',3:'other'}.get(target,'unknown')
+        def names_for(mask):
+            return [name for i,name in enumerate(COMMANDS) if mask&(1<<i)]
+        dispatch=dict(fixed_rate_requested=mode in (1,2),sync2_requested=mode in (1,3),
+                      sync2_enabled=bool(sync),sync2_added=bool(added),
+                      missing=names_for(missing),bridged=names_for(bridged),called=names_for(called),
+                      fixed_rate_calls=fixed,non_default_rate_calls=nondefault,sync2_calls=sync_calls)
         fmt=dict(queries=seen,original=f'{before:08x}' if seen else None,
                  reported=f'{after:08x}' if seen else None,adjusted=bool(seen and before!=after))
         names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
         return dict(mode=mode,precision='FP16',launcher_format91=fmt,startup_watch=watch,
-                    target=dict(requested={1:'no_opt',2:'discard',3:'control',4:'control'}.get(mode),
+                    dispatch=dispatch,target=dict(requested='control',
                                 pair_seen=pairs,eligible=eligible,applied=applied,fragment_failures=fail,
                                 entered=entered,returned=returned,nonzero=failed),
                     requested_serial=mode==4,launcher_proxy_seen=bool(launcher),game_proxy_seen=bool(game),

@@ -78,42 +78,16 @@ inline VkResult create(graphics_trace::Call& call,VkDevice d,VkPipelineCache c,u
     auto original=[&](){call.enter();return vkCreateGraphicsPipelines(d,c,n,i,a,o);};
     if(!call.id || n!=1 || i->stageCount!=2 || !i->pStages ||
        i->pStages[0].stage!=VK_SHADER_STAGE_VERTEX_BIT || i->pStages[1].stage!=VK_SHADER_STAGE_FRAGMENT_BIT)return original();
-    const bool known=pair(d,i->pStages);
-    auto mode=rtstats::labMode();
-    if(known)bump(rtstats::pairSeen);
-    else if(mode!=1)return original();
+    if(!pair(d,i->pStages))return original();
+    bump(rtstats::pairSeen);
     if(auto p=rtstats::counters();p && p[rtstats::present])return original();
-    auto mark=[&](const char* name){record("gfx target id=%llu action=%s",call.id,name);};
-    if(c || !matches(*i)){mark("different_state");return original();}
+    if(c || !matches(*i))return original();
     bump(rtstats::eligible);
-    auto copy=*i;
-    VkPipelineShaderStageCreateInfo stages[]={i->pStages[0],i->pStages[1]};
-    VkShaderModule temp=VK_NULL_HANDLE;
-    if(mode==1){
-        copy.flags|=VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
-        bump(rtstats::applied);
-        mark(known?"no_opt":"no_opt_extra");
-    }else if(mode==2){
-        mark("preparing_fragment");
-        VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        info.codeSize=sizeof(discard);info.pCode=discard;
-        if(vkCreateShaderModule(d,&info,a,&temp)==VK_SUCCESS){
-            stages[1].module=temp;
-            copy.pStages=stages;
-            bump(rtstats::applied);
-            mark("discard");
-        }else{
-            temp=VK_NULL_HANDLE;
-            bump(rtstats::failedTemp);
-            mark("original_after_failure");
-        }
-    }else mark("control");
-    call.enter();
+    record("gfx target id=%llu action=control",call.id);
     bump(rtstats::entered);
-    auto r=vkCreateGraphicsPipelines(d,c,n,&copy,a,o);
+    auto r=original();
     bump(rtstats::returned);
     if(r!=VK_SUCCESS)bump(rtstats::failedPipeline);
-    if(temp)vkDestroyShaderModule(d,temp,a);
     return r;
 }
 }

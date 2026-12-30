@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     code=(root/'tests/graphics_probe.cpp').read_text().replace('L"amd.dll"','L"vulkan-1.dll"')
     code=code.replace('VkDevice d{};', '''VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     v12.shaderFloat16=VK_TRUE; dc.pNext=&v12;
-    VkPhysicalDeviceDynamicRenderingFeatures dr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES};
+    VkPhysicalDeviceVulkan13Features dr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     dr.dynamicRendering=VK_TRUE; v12.pNext=&dr;
     VkDevice d{};''').replace('puts("PASS:', 'Sleep(2100); puts("PASS:')
     code=code.replace('std::atomic<unsigned> ready{};', '''VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
@@ -55,6 +55,42 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
             for(auto m:more)vkDestroyPipeline(d,m,nullptr);
             ''').replace('16 graphics pipelines, 8 calls','32 graphics pipelines, 24 calls')
     code=code.replace('auto back=rs;back.cullMode','auto back=rs;back.frontFace=VK_FRONT_FACE_COUNTER_CLOCKWISE;back.cullMode')
+    code=code.replace("    assert(create);", """
+    assert(create && !dr.synchronization2);
+    LOAD(vkGetDeviceQueue); LOAD(vkQueueWaitIdle);
+    auto rate=(PFN_vkCmdSetFragmentShadingRateKHR)vkGetDeviceProcAddr(d,"vkCmdSetFragmentShadingRateKHR");
+    auto submit=(PFN_vkQueueSubmit2KHR)vkGetDeviceProcAddr(d,"vkQueueSubmit2KHR");
+    if(submit){
+        VkQueue q{};
+        vkGetDeviceQueue(d,family,0,&q);
+        assert(q && submit(q,0,nullptr,VK_NULL_HANDLE)==VK_SUCCESS);
+        assert(vkQueueWaitIdle(q)==VK_SUCCESS);
+    }
+    LOAD(vkCreateCommandPool); LOAD(vkAllocateCommandBuffers);
+    LOAD(vkBeginCommandBuffer); LOAD(vkEndCommandBuffer); LOAD(vkDestroyCommandPool);
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.queueFamilyIndex=family;
+    VkCommandPool pool{};
+    assert(vkCreateCommandPool(d,&poolInfo,nullptr,&pool)==VK_SUCCESS);
+    VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    alloc.commandPool=pool;alloc.commandBufferCount=1;
+    VkCommandBuffer cmdBuffer{};
+    assert(vkAllocateCommandBuffers(d,&alloc,&cmdBuffer)==VK_SUCCESS);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    assert(vkBeginCommandBuffer(cmdBuffer,&begin)==VK_SUCCESS);
+    if(rate){
+        VkExtent2D size{1,1};
+        VkFragmentShadingRateCombinerOpKHR ops[2]{};
+        rate(cmdBuffer,&size,ops);
+    }
+    auto barrier=(PFN_vkCmdPipelineBarrier2KHR)vkGetDeviceProcAddr(d,"vkCmdPipelineBarrier2KHR");
+    if(barrier){
+        VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        barrier(cmdBuffer,&dep);
+    }
+    assert(vkEndCommandBuffer(cmdBuffer)==VK_SUCCESS);
+    vkDestroyCommandPool(d,pool,nullptr);
+    """)
     f=base/'probe.cpp'
     f.write_text(code)
     subprocess.run(['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include',f,'-o',game/p.installations.EXE],check=True)
@@ -84,6 +120,11 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 report=json.loads(p.REPORT_PATH.read_bytes())
                 print('REPORT',report['experiment'],report['processed'],report['direct_exit'],flush=True)
                 x=report['experiment']
+                dispatch=x['dispatch']
+                assert dispatch['fixed_rate_calls']==int(mode in (1,2)) and not dispatch['non_default_rate_calls']
+                assert dispatch['sync2_calls']==(2 if mode in (1,3) else 0)
+                assert dispatch['sync2_enabled']==dispatch['sync2_added']==(mode in (1,3))
+                assert dispatch['called']==dispatch['bridged'] and len(dispatch['missing'])==3
                 g=report['graphics_pipelines']
                 assert report['direct_exit']=='0x00000000' and report['profile']['attached']==1
                 assert x['device_id']=='15e7' and x['game_proxy_seen'] and all(x['flags'].values())
@@ -92,7 +133,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert report['processed']==0 and not report['errors'] and not g['malformed_lines']
                 target=x['target']
                 assert target['pair_seen']==16 and target['eligible']==target['entered']==target['returned']==16
-                assert target['applied']==(16 if mode<=2 else 0)
+                assert target['applied']==0
                 assert not target['nonzero'] and not target['fragment_failures']
                 from collections import Counter
                 assert Counter(c['target_action'] for c in g['target_calls'])=={target['requested']:16}

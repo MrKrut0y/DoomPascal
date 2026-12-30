@@ -23,8 +23,8 @@ void VKAPI_CALL vkDestroyShaderModule(VkDevice,VkShaderModule m,const VkAllocati
 VkResult VKAPI_CALL vkCreateGraphicsPipelines(VkDevice,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* i,const VkAllocationCallbacks*,VkPipeline*){
     unsigned mode=rtstats::labMode();
     assert(n==1 && i->pStages[0].module==v);
-    assert(i->flags==((mode==1)?VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT:0));
-    assert(i->pStages[1].module==((mode==2 && !fail && calls<2)?t:f));
+    assert(i->flags==0);
+    assert(i->pStages[1].module==f);
     calls++;
     return calls==1 ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
 }
@@ -40,7 +40,8 @@ int main(){
     event.NumberParameters=2;event.ExceptionInformation[0]=1;
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
     Sleep(2);
-    event.ExceptionInformation[0]=0;
+    event.ExceptionInformation[0]=8;
+    event.ExceptionInformation[1]=0;
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
     startup_watch::finish();
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
@@ -67,7 +68,7 @@ int main(){
     VkPipeline out{};
     auto run=[&](){return trace_vkCreateGraphicsPipelines(d,VK_NULL_HANDLE,1,&ci,nullptr,&out);};
     assert(run()==VK_ERROR_DEVICE_LOST);
-    assert(destroyed==int(rtstats::labMode()==2));
+    assert(destroyed==0);
     fail=true;assert(run()==VK_SUCCESS);
     assert(!ci.flags && ci.pStages==s && s[1].module==f);
     trace_vkDestroyShaderModule(d,f,nullptr);
@@ -84,5 +85,5 @@ int main(){
     }
     remember(d,v,0x9415039a,320);remember(d,f,0x30065163,320,true);
     assert(!pair(d,s));forget(d);
-    assert(calls==3 && destroyed==int(rtstats::labMode()==2));
+    assert(calls==3 && destroyed==0);
 }

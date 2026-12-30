@@ -28,11 +28,19 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
             with rtstats.session(queue,mode=mode) as stats:
                 subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
                 x=stats.lab()
+                dispatch=x['dispatch']
+                assert dispatch['non_default_rate_calls']==int(mode in (1,2))
+                assert len(dispatch['missing'])==7
+                assert len(dispatch['bridged'])==[7,1,6,0][mode-1]
+                assert dispatch['sync2_enabled'] and not dispatch['sync2_added']
                 assert not x['launcher_format91']['queries'] and x['startup_watch']['enabled']
                 assert x['device_id']==pci and x['serial']==(mode==4)
                 assert x['game_proxy_seen'] and not x['flags']['older_gpu']
                 s={}
                 g=pipeline_trace.report(*stats.graphics_log(),s)
+                correlated={}
+                pipeline_trace.report(*stats.graphics_log(),correlated,s['incomplete'][0]['thread'])
+                assert correlated['last_calls_on_fault_thread'][-1]==s['incomplete'][0]
                 assert s['incomplete_count']==1 and s['incomplete'][0]['api']=='vkGetSwapchainImagesKHR'
                 assert not s['malformed_lines'] and g['started']==0
         print('PASS mock',pci,'all 4 modes and early interruption',flush=True)

@@ -108,7 +108,9 @@ def summary(lines):
 
 class Startup:
     """Only copy Vulkan names, counters, IDs and numeric results into the JSON."""
-    def __init__(self):
+    def __init__(self, fault_thread=None):
+        self.fault_thread=fault_thread
+        self.thread_calls=deque(maxlen=8)
         self.calls = {}
         self.pending = {}
         self.recent = deque(maxlen=12)
@@ -148,6 +150,7 @@ class Startup:
                     self.malformed += 1
                     continue
                 self.pending[key] = dict(id=key,thread=tid,api=api)
+                if tid==self.fault_thread:self.thread_calls.append(self.pending[key])
                 self.calls[api] = self.calls.get(api,0)+1
                 continue
             m = re.fullmatch(r'startup end id=(\d{1,6}) result=(-?\d{1,10})\n',line)
@@ -163,14 +166,15 @@ class Startup:
                 self.presented = True
 
     def finish(self):
-        return dict(calls=self.calls, first_present=self.presented, truncated=self.limited,
+        return dict(fault_thread=self.fault_thread, last_calls_on_fault_thread=list(self.thread_calls),
+                    calls=self.calls, first_present=self.presented, truncated=self.limited,
                     shader_conversions=dict(created=self.finished,failed=self.failed,
                         pending_count=len(self.conversions),pending=list(self.conversions.values())),
                     incomplete_count=len(self.pending), incomplete=list(self.pending.values()),
                     recent=list(self.recent), last_errors=list(self.errors), malformed_lines=self.malformed)
 
 
-def report(pid, tick, startup=None):
+def report(pid, tick, startup=None, fault_thread=None):
     if not pid or not tick:
         return {'status': 'no_graphics_log'}
     try:
@@ -183,7 +187,7 @@ def report(pid, tick, startup=None):
         with path.open('r', encoding='ascii', errors='replace') as stream:
             if startup is None:
                 return summary(stream)
-            trace = Startup()
+            trace = Startup(fault_thread)
             graphics = summary(trace.read(stream))
             startup.update(trace.finish())
             return graphics

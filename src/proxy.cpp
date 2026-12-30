@@ -268,6 +268,9 @@ static bool stopPipelines(uint32_t n,VkPipeline *out){
 }
 #include "rtstats.hpp"
 #include "display.hpp"
+#ifdef AMD_RASTER
+#include "rx_dispatch.hpp"
+#endif
 #include "pacing.hpp"
 #include "rtprobe.hpp"
 #include "queues.hpp"
@@ -366,6 +369,7 @@ void trace_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2* info,VkQueue* 
 }
 void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
 #ifdef AMD_RASTER
+    rx_dispatch::release(d);
     rx_target::forget(d);
 #endif
     gpustats::release(d,VK_NULL_HANDLE);
@@ -465,10 +469,12 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
     VkDeviceCreateInfo local=*ci;
 #ifdef AMD_RASTER
     lab::Device device;
+    bool syncAdded=false;
     try{
         if((capture() || launcher()) && testGPU(g) && !device.prepare(local)){
             *out=VK_NULL_HANDLE;return VK_ERROR_FEATURE_NOT_PRESENT;
         }
+        if(capture())syncAdded=rx_dispatch::prepare(g,local);
     }catch(const std::bad_alloc&){
         *out=VK_NULL_HANDLE;return VK_ERROR_OUT_OF_HOST_MEMORY;
     }
@@ -555,6 +561,7 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g,&properties);
         startup_watch::begin();
+        rx_dispatch::configure(*out,local,syncAdded);
         graphics_trace::configure(*out,properties);
 #endif
     }
@@ -818,6 +825,11 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
+    if(!fn && capture()){
+        if(auto bridge=rx_dispatch::resolve(d,n,fn))return bridge;
+        // Don't let legacy aliases reintroduce these when sync2 is disabled.
+        if(!strcmp(n,"vkCmdPipelineBarrier2KHR") || !strcmp(n,"vkCmdWriteTimestamp2KHR"))return nullptr;
+    }
     return redirect(n,fn);
 #else
     return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));

@@ -14,7 +14,9 @@ constexpr unsigned shaderRows=1024,shaderWords=4;
 // Append PID and log creation tick after the existing profiling region.
 constexpr unsigned logWords=2;
 constexpr unsigned labOffset=count+4+shaderRows*shaderWords+logWords;
-enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActive, halfModules, pairSeen, eligible, applied, failedTemp, entered, returned, failedPipeline, formatBefore, formatAfter, formatSeen, watchEnabled, watchFreq, watchStart, watchEnd, watchBusy, avCount, avFirst, avLast, avThread, avKind, labWords };
+enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActive, halfModules, pairSeen, eligible, applied, failedTemp, entered, returned, failedPipeline, formatBefore, formatAfter, formatSeen, watchEnabled, watchFreq, watchStart, watchEnd, watchBusy, avCount, avFirst, avLast, avThread, avKind,
+    avTarget, syncEnabled, syncAdded, missingMask, bridgedMask, calledMask,
+    fixedCalls, nonDefaultCalls, syncCalls, labWords };
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
 struct View {
     volatile LONG64* data=nullptr;

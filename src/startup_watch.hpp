@@ -21,6 +21,13 @@ inline LONG CALLBACK observe(EXCEPTION_POINTERS* info) noexcept {
         InterlockedExchange64(p+rtstats::avLast,now);
         InterlockedExchange64(p+rtstats::avThread,GetCurrentThreadId());
         InterlockedExchange64(p+rtstats::avKind,access==0 || access==1 || access==8 ? LONG64(access) : 99);
+        // Classify the target without reading memory or publishing addresses.
+        LONG64 category=0;
+        if(access==8 && r->NumberParameters>=2){
+            auto target=r->ExceptionInformation[1];
+            category=target==0?1:target<65536?2:3;
+        }
+        InterlockedExchange64(p+rtstats::avTarget,category);
         InterlockedIncrement64(p+rtstats::avCount);
         InterlockedExchange64(p+rtstats::watchBusy,0);
     }

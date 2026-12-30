@@ -47,6 +47,10 @@ VkResult VKAPI_CALL vkGetSwapchainImagesKHR(VkDevice,VkSwapchainKHR,uint32_t*,Vk
     ExitProcess(0);
 }
 PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice,const char* key){
+    if(!strcmp(key,"vkCmdPipelineBarrier2") || !strcmp(key,"vkCmdWaitEvents2") ||
+       !strcmp(key,"vkCmdSetEvent2") || !strcmp(key,"vkCmdResetEvent2") ||
+       !strcmp(key,"vkCmdWriteTimestamp2") || !strcmp(key,"vkQueueSubmit2"))
+        return reinterpret_cast<PFN_vkVoidFunction>(vkCreateDevice); // lookup only
     if(!strcmp(key,"vkCreateSwapchainKHR"))return (PFN_vkVoidFunction)vkCreateSwapchainKHR;
     if(!strcmp(key,"vkGetSwapchainImagesKHR"))return (PFN_vkVoidFunction)vkGetSwapchainImagesKHR;
     return nullptr;
@@ -76,6 +80,33 @@ int main(int argc,char** argv){
     VkDevice d{};
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
     assert(v.shaderFloat16 && ci.enabledExtensionCount==2);
+    const auto mode=rtstats::labMode();
+    constexpr auto vrs="vkCmdSetFragmentShadingRateKHR";
+    auto native=(PFN_vkVoidFunction)vkCreateDevice;
+    assert(rx_dispatch::resolve(d,vrs,native)==native);
+    assert(!rx_dispatch::resolve((VkDevice)47,vrs,nullptr));
+    assert(!rx_dispatch::resolve(d,"vkCmdPipelineBarrier2KHR",nullptr)); // sync2 off
+    assert(!rx_dispatch::resolve(d,"vkNotACommand",nullptr));
+    auto rate=(PFN_vkCmdSetFragmentShadingRateKHR)trace_vkGetDeviceProcAddr(d,vrs);
+    assert(bool(rate)==(mode==1 || mode==2));
+    if(rate){
+        VkExtent2D size{2,2};VkFragmentShadingRateCombinerOpKHR ops[2]{};
+        rate({},&size,ops);
+    }
+    VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    v13.synchronization2=VK_TRUE;
+    const char* ext="VK_KHR_fragment_shading_rate";
+    VkDeviceCreateInfo enabled{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&v13};
+    enabled.enabledExtensionCount=1;enabled.ppEnabledExtensionNames=&ext;
+    rx_dispatch::configure(d,enabled,false);
+    assert(!rx_dispatch::resolve(d,vrs,nullptr));
+    for(auto name:{"vkCmdPipelineBarrier2KHR","vkCmdSetEvent2KHR","vkCmdResetEvent2KHR",
+                   "vkCmdWaitEvents2KHR","vkCmdWriteTimestamp2KHR","vkQueueSubmit2KHR"}){
+        assert(rx_dispatch::resolve(d,name,native)==native);
+        assert(bool(trace_vkGetDeviceProcAddr(d,name))==(mode==1 || mode==3));
+    }
+    rx_dispatch::release(d);
+    assert(!rx_dispatch::resolve(d,"vkCmdSetEvent2KHR",nullptr));
     auto get=(PFN_vkGetSwapchainImagesKHR)trace_vkGetDeviceProcAddr(d,"vkGetSwapchainImagesKHR");
     assert(get && !trace_vkGetDeviceProcAddr(d,"vkCreateImage"));
     VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};

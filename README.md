@@ -1,37 +1,34 @@
-# DoomPascal · AMD Lab 3 for Radeon RX 5000
+# DoomPascal · AMD Lab 4 for Radeon RX 5000
 
-[Русский](README.ru.md)
+Experimental Windows x64 build for the startup crash or black screen on RX 5500 XT, RX 5700 and RX 5700 XT. The game has yet to reach the menu on these cards in our tests. The public build checks for a compatible RX 5000 GPU.
 
-Standalone Windows x64 test build based on 0.6.0. This investigates startup crashes and black screens on the RX 5500 XT, RX 5700, RX 5700 XT and other eligible RX 5000 cards. Gameplay on these cards is unconfirmed.
+## Run one test first
 
-## How to test
-
-1. Close DOOM and other DoomPascal launchers. Back up your saves. Extract the ZIP to a writable folder outside the game directory.
-2. Sign in to Steam or Xbox if applicable. Double-click `DoomPascal-RX5000.exe`. Leave the regular mod closed.
-3. Check the detected path. Press **5** to select the folder containing `DOOMTheDarkAges.exe` and `base` if necessary. Registered Steam and Xbox installations use their own client. Other installations use direct launch. Confirm an unknown build only if you trust it.
-4. Start with **1** or **Enter**. Check whether the main menu appears, then exit. Keep the console open until the original files are restored after every attempt.
-5. **RX 5500 XT on Steam** — if you still get the ray tracing warning, stop here and send the report. All four modes apply the same launcher fix.
-6. **Crash or black screen after the launcher** — try **2**, then **3** and **4**. Stop at the menu. Some objects may disappear in mode 2.
-
-The first shader conversion can take several minutes. If the game stops responding and the shader count stops increasing, wait at least a minute. If necessary, end only the game and let the launcher restore the original files.
+1. Close DOOM and other copies of DoomPascal. Back up your saves. Extract the entire ZIP to a writable folder outside the game directory.
+2. Sign in to Steam or Xbox if needed. Remove any extra `+com_skipIntroVideo 1` you added for earlier tests. The launcher already supplies it.
+3. Open `DoomPascal-RX5000.exe`. Check the detected game folder. Press **5** to select the directory containing `DOOMTheDarkAges.exe` and `base` if necessary. Only confirm a game executable you trust.
+4. Press **1** or **Enter**. Stop at the main menu if it appears and exit normally. Keep the console open until it restores the original files.
+5. If the game crashes or stays black, send the JSON from this run. No need to repeat all four tests. Initial shader processing can take several minutes. If the screen stays black and the counter stops changing for two minutes, close just the game and wait for restoration.
 
 ## Modes
 
-Lab 3 adjusts one Vulkan format flag for the game launcher on eligible RX 5000 cards. The engine still receives the driver's original format flags. All modes use RT Off, native FP16 and skip intros.
+All modes use RT Off, native FP16, the Lab 3 launcher fix and intro skipping. The Lab 3 pipeline and fragment experiments are disabled.
 
-| Key | Startup test |
+| Key | Test |
 | --- | --- |
-| 1 or Enter | Ask the driver to skip optimization for a wider set of graphics pipelines during startup. |
-| 2 | Use a diagnostic fragment shader that discards fragments for eight shader pairs, including both winding orders. |
-| 3 | Control with normal parallel pipeline creation. |
-| 4 | Control with graphics pipelines created one at a time until the first frame. |
+| 1 / Enter | Both workarounds together |
+| 2 | Fixed shading rate only |
+| 3 | Vulkan 1.3 synchronization only |
+| 4 | Serial pipeline creation before the first frame with both workarounds off |
+| 5 | Choose game folder |
+| 0 | Exit |
 
-## What to share
+When a device lookup for the shading rate command fails and VRS is disabled, the fixed path keeps ordinary shading. The synchronization path can enable supported synchronization2 on a copied Vulkan 1.3 feature list. It uses core commands for missing KHR names only when the feature is enabled and the corresponding core command is available.
 
-Each run saves a separate `RX5000-Lab3-*.json` beside the EXE. The first number after `Lab3-` identifies the mode. The fallback location is `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\`. If the GPU check stops the launch, look there for `gpu-check-rx5000-lab3.txt`.
+## Report
 
-Review the reports and attach them to your issue. Include your GPU, driver version and the result of each mode. After a failed launch the tool checks the Windows Application log for an error matching the game process. The report may include the module name, exception code and offset. Nothing is uploaded automatically.
+Attach the new `RX5000-Lab4-*.json` next to the EXE to your GitHub issue. Include the GPU, driver and what appeared on screen. If you had to stop the game, please mention that. The fallback location is `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\`. If the GPU check fails, look there for `gpu-check-rx5000-lab4.txt`.
 
-The report records the launcher's format check, pending pipeline calls and startup timing. Before the first frame, a diagnostic observer counts access violations and records the time, thread ID and access type. The game can handle some of these exceptions. A recorded event alone does not identify the cause of a crash. Direct launches also report process lifetime from Windows.
+The report distinguishes missing commands, installed workarounds and actual calls. It records whether an execution fault targeted zero and the last tracked Vulkan calls on the affected thread. These clues alone cannot establish the cause. Review the file before sharing. Nothing is uploaded automatically.
 
-If the console closed before restoration finished, close the game and run `.\DoomPascal-RX5000.exe --restore` in PowerShell from the extracted folder.
+If the console closed early, close the game and run `.\DoomPascal-RX5000.exe --restore` in PowerShell from the extracted folder.
