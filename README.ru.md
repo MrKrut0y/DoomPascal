@@ -4,9 +4,9 @@
 
 > Пока кто-то запускает DOOM на тесте на беременность. Я запустил DOOM: The Dark Ages на GTX 1080 Ti.
 
-**DoomPascal 0.6.1** — экспериментальный мод для видеокарт NVIDIA GeForce, AMD Radeon и Intel. Он работает через Vulkan и позволяет запустить игру на некоторых картах без аппаратной трассировки лучей.
+**DoomPascal 0.6.1** — экспериментальный мод для видеокарт NVIDIA GeForce, NVIDIA Quadro, AMD Radeon и Intel. Он работает через Vulkan и позволяет запустить игру на некоторых картах без аппаратной трассировки лучей.
 
-Я проверил игру на **GTX 1080 Ti**. Также подтверждена работа на [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Radeon RX 6300 OEM (2 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/25) и [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
+Я проверил игру на **GTX 1080 Ti**. Также подтверждена работа на [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 6300 OEM (2 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/25) и [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
 Есть [подтверждённый случай запуска игры](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135) на видеокарте с объёмом видеопамяти **менее 8 ГБ**.
 
