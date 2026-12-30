@@ -46,8 +46,9 @@ int main(){
     graphics_trace::presented(VK_ERROR_OUT_OF_DATE_KHR);
     assert(graphics_trace::serialDevice.load()==d);
     startup_trace::next=startup_trace::limit;
-    startup_trace::Call skipped("vkCreateImage");
+    startup_trace::Call skipped("vkCreateImage",lab6::api_vkCreateImage);
     assert(skipped.id==0);
+    skipped.finish("vkCreateImage",VK_SUCCESS);
     for(unsigned round=0;round<2;round++){
         parallel=round==1;
         entered=peak=0;

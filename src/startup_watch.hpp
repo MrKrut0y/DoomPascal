@@ -73,6 +73,15 @@ inline LONG CALLBACK observe(EXCEPTION_POINTERS* info) noexcept {
             auto target=r->ExceptionInformation[1];
             category=target==0?1:target<65536?2:3;
         }
+        // Pin the first null-execute history even if other workers continue.
+        if(category==1){
+            auto ring=p+rtstats::labWords;
+            LONG64 cutoff=next.load(std::memory_order_relaxed);
+            if(InterlockedCompareExchange64(ring+lab6::frozenAtPlusOne,cutoff+1,0)==0){
+                InterlockedExchange64(ring+lab6::faultTid,GetCurrentThreadId());
+                InterlockedExchange64(ring+lab6::faultTime,now);
+            }
+        }
         InterlockedExchange64(p+rtstats::avTarget,category);
         InterlockedExchange64(p+rtstats::avAt,next.load(std::memory_order_relaxed));
         LONG64 offset=0;

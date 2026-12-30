@@ -1,5 +1,5 @@
 """Shared memory layout defined by src/rtstats.hpp. The native path uses a separate mode word."""
-import mmap, secrets, struct
+import mmap, secrets, struct, lab6
 from contextlib import contextmanager
 
 FIELDS = ('attached','present','present_errors','trace','launch_points','trace_indirect',
@@ -67,6 +67,10 @@ class Session:
                     device_id=f'{pci:04x}' if pci else None,serial=bool(serial) if pci else None,
                     fp16_modules=half)
 
+    def flight(self):
+        values=LAB.unpack_from(self.view,LAB_OFFSET)
+        return lab6.decode(self.view,LAB_OFFSET+LAB.size,values[19],values[18])
+
     def presents(self):
         return struct.unpack_from("<Q",self.view,8)[0]
 
@@ -93,7 +97,7 @@ def session(queue,native=False,baseline=False,mode=4):
     locator=queue/'profile-v12'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
-    size=LAB_OFFSET+LAB.size
+    size=LAB_OFFSET+LAB.size+lab6.SIZE
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
         struct.pack_into('<4Q',view,COUNTERS.size,int(not native),0,0,8 if native and not baseline else 0)

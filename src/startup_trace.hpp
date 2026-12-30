@@ -20,15 +20,17 @@ inline bool essential(const char* name){
 }
 struct Call {
     unsigned id=0;
-    explicit Call(const char* name){
+    lab6::Entry entry;
+    Call(const char* name,lab6::Api api){
         rtstats::observeProxy();
         if(done.load(std::memory_order_relaxed) || !capture())return;
         auto seq=next.fetch_add(1,std::memory_order_relaxed)+1;
+        entry.begin(seq,api);
         if(seq>limit){
             if(seq==limit+1)record("startup limit");
             if(!essential(name))return;
-            seq=limit+important.fetch_add(1,std::memory_order_relaxed)+1;
-            if(seq>limit+reserve){done=true;return;}
+            // The text file may fill up. Keep real IDs and continue the ring.
+            if(important.fetch_add(1,std::memory_order_relaxed)>=reserve)return;
         }
         id=seq;
         record("startup begin id=%u tid=%lu api=%s",id,GetCurrentThreadId(),name);
@@ -42,9 +44,9 @@ struct Call {
         }
     }
     void finish(const char* name,VkResult result){
-        if(!id)return;
-        record("startup end id=%u result=%d",id,int(result));
-        if((result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR) && !strcmp(name,"vkQueuePresentKHR"))
+        entry.finish(result);
+        if(id)record("startup end id=%u result=%d",id,int(result));
+        if((id || entry.id) && (result==VK_SUCCESS || result==VK_SUBOPTIMAL_KHR) && !strcmp(name,"vkQueuePresentKHR"))
             done=true;
     }
 };
@@ -54,13 +56,13 @@ struct Call {
 // is the regular trace hook when present, otherwise the verified loader.
 #define DP_START_VkResult(name,target,signature,args) \
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL startup_##name signature { \
-    startup_trace::Call dpCall(#name); \
+    startup_trace::Call dpCall(#name,lab6::api_##name); \
     const VkResult dpResult=target args; \
     dpCall.finish(#name,dpResult);return dpResult; \
 } static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
 #define DP_START_void(name,target,signature,args) \
 extern "C" VKAPI_ATTR void VKAPI_CALL startup_##name signature { \
-    startup_trace::Call dpCall(#name);target args;dpCall.finish(#name,VK_SUCCESS); \
+    startup_trace::Call dpCall(#name,lab6::api_##name);target args;dpCall.finish(#name,VK_SUCCESS); \
 } static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
 #include "../build/startup.inc"
 #include "startup_frame.inc"

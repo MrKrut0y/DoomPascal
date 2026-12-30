@@ -144,7 +144,7 @@ class Startup:
             if line == 'startup limit\n':
                 self.limited = True
                 continue
-            m = re.fullmatch(r'startup begin id=(\d{1,6}) tid=(\d{1,10}) api=(vk[A-Za-z0-9]{1,90})\n',line)
+            m = re.fullmatch(r'startup begin id=(\d{1,10}) tid=(\d{1,10}) api=(vk[A-Za-z0-9]{1,90})\n',line)
             if m:
                 key,tid,api = int(m[1]),int(m[2]),m[3]
                 if key in self.pending or not 0 < key <= 147456:
@@ -155,7 +155,7 @@ class Startup:
                     self.thread_calls.append(self.pending[key])
                 self.calls[api] = self.calls.get(api,0)+1
                 continue
-            m = re.fullmatch(r'startup end id=(\d{1,6}) result=(-?\d{1,10})\n',line)
+            m = re.fullmatch(r'startup end id=(\d{1,10}) result=(-?\d{1,10})\n',line)
             if not m or int(m[1]) not in self.pending:
                 self.malformed += 1
                 continue

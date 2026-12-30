@@ -1,6 +1,6 @@
-# DoomPascal · AMD Lab 5 for Radeon RX 5000
+# DoomPascal · AMD Lab 6 for Radeon RX 5000
 
-Experimental Windows x64 build for the startup crash or black screen on RX 5500 XT, RX 5700 and RX 5700 XT. The game has yet to reach the menu on these cards in our tests. The public build checks for a compatible RX 5000 GPU.
+Windows x64 diagnostics for startup crashes and black screens on RX 5500 XT, RX 5700 and RX 5700 XT. A fix has yet to be confirmed. The game has yet to reach the menu on these cards in our tests. The public build checks for a compatible RX 5000 GPU.
 
 ## Run one test first
 
@@ -12,7 +12,7 @@ Experimental Windows x64 build for the startup crash or black screen on RX 5500 
 
 ## Modes
 
-Lab 5 checks whether the game takes a different startup path when it sees fewer AMD-specific features. Only the game sees these changes. The launcher, GPU check and driver retain the real adapter identity. All modes use RT Off, native FP16 and intro skipping.
+The four launch modes match Lab 5 for comparison. Only the game sees these changes. The launcher, GPU check and driver retain the real adapter identity. All modes use RT Off, native FP16 and intro skipping.
 
 | Key | Test |
 | --- | --- |
@@ -27,7 +27,9 @@ Modes 1–3 retain the shading rate and synchronization workarounds from Lab 4. 
 
 ## Report
 
-Attach the new `RX5000-Lab5-*.json` next to the EXE to your GitHub issue. Include the GPU, driver and what appeared on screen. If you had to stop the game, please mention that. The fallback location is `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\`. If the GPU check fails, look there for `gpu-check-rx5000-lab5.txt`.
+Attach the new `RX5000-Lab6-*.json` next to the EXE to your GitHub issue. Include the GPU, driver and what appeared on screen. If you had to stop the game, please mention that. The fallback location is `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\`. If the GPU check fails, look there for `gpu-check-rx5000-lab6.txt`.
+
+The `first_frame` section preserves the last 64 tracked Vulkan calls on the thread that tried to execute code at address zero, even if the text log filled up earlier. It also records milestones before the first frame and function lookups that the loader or mod did not expose. The report includes the game executable’s SHA-256 when available. Only the JSON is needed. Please leave game files out of your report.
 
 The report shows which changes reached the game and the last tracked Vulkan calls on the thread that encountered an access violation. For a possible call to address zero, the mod checks one return address on that thread's stack. If it belongs to a recognized module, the report includes the module label and relative offset. This is a diagnostic clue. No stack contents or absolute addresses are included in the JSON. Review it before sharing. Nothing is uploaded automatically.
 

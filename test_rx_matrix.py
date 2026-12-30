@@ -27,6 +27,13 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
         for mode in (1,2,3,4):
             with rtstats.session(queue,mode=mode) as stats:
                 subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
+                flight=stats.flight()
+                assert flight['open_calls'][-1]['api']=='vkGetSwapchainImagesKHR'
+                assert flight['milestones']['vkCreateSwapchainKHR']==1
+                queries={e['api']:e for e in flight['lookups']['entries']}
+                assert queries['vkCmdPipelineBarrier2KHR']['game_available']==(mode!=4)
+                assert not queries['vkCreateImage']['game_available']
+                assert not queries['vkCreateImage']['loader_available']
                 x=stats.lab()
                 vendor=x['vendor_test']
                 assert vendor['neutral_queries']==(2 if mode in (1,2) else 0)

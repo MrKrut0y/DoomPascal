@@ -149,6 +149,12 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert initial==files() and not p.STATE.exists()
                 report=json.loads(p.REPORT_PATH.read_bytes())
                 print('REPORT',report['experiment'],report['processed'],report['direct_exit'],flush=True)
+                assert report['game_exe_sha256']==p.digest(game/p.installations.EXE)
+                flight=report['first_frame']
+                assert flight['counts']['vkDestroyPipeline']==32,flight['counts']
+                assert flight['counts']['vkGetFenceStatus']==2
+                assert not flight['lost_thread_calls'] and not flight['frozen']
+                assert any(e['api']=='vkDestroyPipeline' and e.get('result')==0 for e in flight['recent'])
                 x=report['experiment']
                 assert bool(x['vendor_test']['neutral_queries'])==(mode in (1,2))
                 assert x['vendor_test']['filter_requested']==(mode in (1,3))

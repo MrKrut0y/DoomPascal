@@ -82,6 +82,7 @@ static void record(const char *fmt,...) {
 #ifdef AMD_RASTER
 #include "rtstats.hpp"
 #include "amd.hpp"
+#include "lab6.hpp"
 #include "startup_watch.hpp"
 #include "graphics_trace.hpp"
 #include "rx_target.hpp"
@@ -134,7 +135,7 @@ static bool testGPU(VkPhysicalDevice gpu){
 #endif
 }
 #ifdef AMD_RASTER
-// Lab 5 only changes the game's view of the selected adapter. Eligibility,
+// Lab 6 only changes the game's view of the selected adapter. Eligibility,
 // the launcher and creation of the real device always use the original values.
 namespace rx_vendor {
 inline bool neutral(){auto m=rtstats::labMode();return m==1 || m==2;}
@@ -863,7 +864,8 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 #endif
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    auto routed=redirect(n,fn);
+    return startup_trace::done.load()?routed:lab6::lookup(n,false,fn,routed,startup_watch::next.load());
 #else
     return redirect(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn)));
 #endif
@@ -871,12 +873,15 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    if(!fn && capture()){
-        if(auto bridge=rx_dispatch::resolve(d,n,fn))return bridge;
-        // Don't let legacy aliases reintroduce these when sync2 is disabled.
-        if(!strcmp(n,"vkCmdPipelineBarrier2KHR") || !strcmp(n,"vkCmdWriteTimestamp2KHR"))return nullptr;
-    }
-    return redirect(n,fn);
+    auto route=[&]() -> PFN_vkVoidFunction {
+        if(!fn && capture()){
+            if(auto bridge=rx_dispatch::resolve(d,n,fn))return bridge;
+            if(!strcmp(n,"vkCmdPipelineBarrier2KHR") || !strcmp(n,"vkCmdWriteTimestamp2KHR"))return nullptr;
+        }
+        return redirect(n,fn);
+    };
+    auto routed=route();
+    return startup_trace::done.load()?routed:lab6::lookup(n,true,fn,routed,startup_watch::next.load());
 #else
     return redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
 #endif

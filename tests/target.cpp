@@ -8,6 +8,7 @@
 #define NATIVE_OFF 1
 #include "../src/proxy.cpp"
 #include <cassert>
+#include <thread>
 static bool fail=false;
 static int destroyed=0, calls=0;
 static VkShaderModule v=(VkShaderModule)1,f=(VkShaderModule)2,t=(VkShaderModule)3;
@@ -51,9 +52,34 @@ int main(){
     ctx.Rsp=reinterpret_cast<uintptr_t>(&slot);
     assert(startup_watch::returnHint(&ctx,disp)==1 && disp>0);
     SetLastError(123);
-    startup_watch::next=70001;
+    // Start past the old text-log limit. Neither saturation of the reserved
+    // log budget nor activity on another thread may erase this lane.
+    startup_watch::next=startup_trace::limit;
+    startup_trace::important=startup_trace::reserve;
+    for(int i=0;i<120000;i++){
+        startup_trace::Call c("vkResetFences",lab6::api_vkResetFences);
+        c.finish("vkResetFences",VK_SUCCESS);
+    }
+    startup_trace::Call idle("vkDeviceWaitIdle",lab6::api_vkDeviceWaitIdle);
+    idle.finish("vkDeviceWaitIdle",VK_SUCCESS);
+    std::thread worker([]{
+        for(int i=0;i<3000;i++){
+            startup_trace::Call c("vkCreateImage",lab6::api_vkCreateImage);
+            c.finish("vkCreateImage",VK_SUCCESS);
+        }
+    });
+    worker.join();
+    auto available=reinterpret_cast<PFN_vkVoidFunction>(vkCreateDevice);
+    assert(!lab6::lookup("vkTestHidden",false,available,nullptr,startup_watch::next));
+    assert(!lab6::lookup("vkInvalid/path",true,nullptr,nullptr,startup_watch::next));
+    assert(lab6::lookup("vkTestBridge",true,nullptr,available,startup_watch::next)==available);
+    startup_trace::Call pending("vkResetCommandPool",lab6::api_vkResetCommandPool);
+    SetLastError(123);
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
     assert(GetLastError()==123);
+    pending.finish("vkResetCommandPool",VK_SUCCESS);
+    startup_trace::Call later("vkAcquireNextImageKHR",lab6::api_vkAcquireNextImageKHR);
+    later.finish("vkAcquireNextImageKHR",VK_SUCCESS);
     startup_watch::finish();
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
     static_assert(role(0xb05bc80f,76532)==vertex && role(0x4633a8cd,210108)==fragment);

@@ -9,6 +9,7 @@ for name in ['off-native.dll','off-native.sha256','vkcheck.exe','vk13.txt','tool
     src=Path(name) if name.startswith('tools/') else Path('build/payload')/name
     assert archive.extract(name.replace('/','\\'))==src.read_bytes(),name
 assert not any(s.endswith(('vulkan-1_real.dll','test-only.dll','amd.dll','proxy.dll')) for s in archive.toc)
+assert {'lab6','lab6_apis'}<=set(archive.open_embedded_archive('PYZ.pyz').toc)
 print('PASS reviewed release components only')
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     os.environ.update(LOCALAPPDATA=tmp,TEMP=tmp,TMP=tmp)

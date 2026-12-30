@@ -26,7 +26,20 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
             print(mode,a,flush=True)
             watch=stats.lab()['startup_watch']
             assert watch['enabled'] and watch['access_violations']==2 and watch['last_access']=='execute' and watch['execute_target']=='null'
-            assert watch['trace_cutoff']==70001
+            assert watch['trace_cutoff']==254074
+            f=stats.flight()
+            assert f['frozen'] and f['cutoff']==254074 and f['thread']==watch['last_thread']
+            assert f['counts']['vkResetFences']==120000 and f['counts']['vkCreateImage']==3000
+            assert len(f['on_fault_thread'])==64 and not f['lost_thread_calls']
+            assert f['on_fault_thread'][-2]['api']=='vkDeviceWaitIdle'
+            assert f['on_fault_thread'][-2]['result']==0
+            assert f['on_fault_thread'][-1]['api']=='vkResetCommandPool'
+            assert 'result' not in f['on_fault_thread'][-1]
+            assert not f['milestones']['vkAcquireNextImageKHR']
+            assert f['lookups']['rejected_names']==1
+            assert [(e['scope'],e['loader_available'],e['game_available']) for e in f['lookups']['entries']]==[('instance',True,False),('device',False,True)]
+            assert all(e['on_fault_thread'] for e in f['lookups']['entries'])
+            print('PASS ring at 254074, per-thread isolation, null cutoff, missing/hidden/bridged lookup filtering')
             assert watch['return_hint']['image']=='game' and int(watch['return_hint']['rva'],16)>0
             assert 0<=watch['first_us']<watch['last_us']<=watch['end_us'] and watch['last_thread']
             assert a['eligible']==a['entered']==a['returned']==2 and a['nonzero']==1

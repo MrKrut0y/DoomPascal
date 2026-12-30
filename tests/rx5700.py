@@ -35,6 +35,10 @@ def test(folder):
             assert data['phase']=='startup' and data['preloaded']==18
             assert data['graphics_pipelines']['startup_serial']
             assert data['vulkan_startup']['truncated']
+            ring=data['first_frame']
+            assert ring['counts']['vkCreateImage']==1 and ring['counts']['vkCreateGraphicsPipelines']==16
+            assert len(ring['open_calls'])==16 and not ring['lost_thread_calls']
+            assert len({row['thread'] for row in ring['open_calls']})==16
             assert data['vulkan_startup']['calls']['vkCreateGraphicsPipelines']==16
             assert data['vulkan_startup']['incomplete_count']==16
             (folder/'resume').touch()

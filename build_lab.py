@@ -18,10 +18,12 @@ if '--build' in sys.argv or '--probe' in sys.argv:
     dst=b/'test-only.dll' if probe else lib
     import re
     frame=set(re.findall(r'^DP_START_\w+\((vk\w+),',Path('src/startup_frame.inc').read_text(),re.M))
-    assert len(frame)==8 and not frame.intersection(startup_registry.COMMANDS)
+    from lab6_apis import APIS
+    assert len(frame)==62 and not frame.intersection(startup_registry.COMMANDS)
+    assert tuple(re.findall(r'^DP_START_\w+\((vk\w+),',(b/'startup.inc').read_text()+Path('src/startup_frame.inc').read_text(),re.M))==APIS
     exports=(b/'amd.def').read_text()
     for name in frame:
-        old=f'{name}="vulkan-1_real".{name} @'
+        old=(f'{name}=trace_{name} @' if f'{name}=trace_{name} @' in exports else f'{name}="vulkan-1_real".{name} @')
         assert exports.count(old)==1,name
         exports=exports.replace(old,f'{name}=startup_{name} @')
     frame_def=b/('probe-frame.def' if probe else 'frame.def')
@@ -44,7 +46,7 @@ if '--package' in sys.argv:
     run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console','--name','DoomPascal-RX5000',*args,
         '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/launcher.py')
 if '--zip' in sys.argv:
-    zipname='DoomPascal-RX5000-AMD-Lab-5.zip'
+    zipname='DoomPascal-RX5000-AMD-Lab-6.zip'
     with zipfile.ZipFile(zipname,'w',zipfile.ZIP_DEFLATED) as z:
         z.write('dist/DoomPascal-RX5000.exe','DoomPascal-RX5000.exe')
         for n in [Path('README.md'),Path('README.ru.md'),*sorted(Path('licenses').glob('*.txt'))]:z.write(n,n.as_posix())

@@ -18,6 +18,10 @@ enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActiv
     avTarget, syncEnabled, syncAdded, missingMask, bridgedMask, calledMask,
     fixedCalls, nonDefaultCalls, syncCalls, vendorReads, hiddenAmd, requestedAmd,
     avAt, avModule, avOffset, labWords };
+// Flight recorder follows the original Lab 5 words (see tools/lab6.py).
+constexpr unsigned flightHeader=8,flightCounts=128,flightThreads=128,flightDepth=64,
+    flightEvent=6,flightLane=2+flightEvent*flightDepth,flightQueries=2048,flightQuery=20;
+constexpr unsigned flightWords=flightHeader+flightCounts+flightThreads*flightLane+flightQueries*flightQuery;
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
 struct View {
     volatile LONG64* data=nullptr;
@@ -41,7 +45,7 @@ struct View {
         }
         HANDLE m=OpenFileMappingW(FILE_MAP_WRITE,FALSE,tag);
         if(!m)return;
-        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(labOffset+labWords)*sizeof(LONG64)));
+        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(labOffset+labWords+flightWords)*sizeof(LONG64)));
         CloseHandle(m);
         if(data && !observe)InterlockedIncrement64(data+attached);
     }
