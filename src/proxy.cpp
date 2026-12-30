@@ -128,18 +128,22 @@ static bool testGPU(VkPhysicalDevice gpu){
 #endif
     return info.rx5000Off();
 #else
+    #ifdef LAB7_CONTROL
+    return info.pascalOff() && info.props.deviceID==0x1b06;
+#else
     return info.raster() || info.pascalOff();
+#endif
 #endif
 #else
     return info.eligible();
 #endif
 }
 #ifdef AMD_RASTER
-// Lab 6 only changes the game's view of the selected adapter. Eligibility,
+// Lab 7 only changes the game's view of the selected adapter. Eligibility,
 // the launcher and creation of the real device always use the original values.
 namespace rx_vendor {
 inline bool neutral(){auto m=rtstats::labMode();return m==1 || m==2;}
-inline bool filter(){auto m=rtstats::labMode();return m==1 || m==3;}
+inline bool filter(){auto m=rtstats::labMode();return m==1 || m==2 || m==3;}
 inline LONG64 bit(const char* ext){
     static constexpr const char* names[]={"VK_AMD_gcn_shader","VK_AMD_shader_explicit_vertex_parameter",
         "VK_AMD_shader_trinary_minmax","VK_AMD_memory_overallocation_behavior"};
@@ -815,7 +819,10 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 #ifdef AMD_RASTER
     if(capture()){
         if(real)if(auto fn=startupRoute(name))return fn;
-        if(auto fn=amdRoute(name))return fn;
+        if(auto fn=amdRoute(name)){
+            if(auto observer=startupRoute(name))return observer;
+            return fn;
+        }
         if(strstr(name,"TraceRays") || strstr(name,"AccelerationStructure") || strstr(name,"RayTracing") || strstr(name,"DeferredOperation"))return nullptr;
         if(!strcmp(name,"vkCmdBindPipeline"))return (PFN_vkVoidFunction)trace_vkCmdBindPipeline;
     }

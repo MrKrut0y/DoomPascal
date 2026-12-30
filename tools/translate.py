@@ -29,13 +29,13 @@ def select(profile):
     raster=keep_fp16 or profile=='rt_off'
     promote.env='vulkan1.3' if raster else 'vulkan1.4'
     analyze=amd_batch.analyze if raster else batch.analyze
-    target=Path('build/rx5000-lab6-fp32' if raster else 'build/batch')
-    logfile=Path('evidence/rx5000-lab6-fp32.jsonl' if raster else 'evidence/local.jsonl')
+    target=Path('build/rx5000-lab7-fp32' if raster else 'build/batch')
+    logfile=Path('evidence/rx5000-lab7-fp32.jsonl' if raster else 'evidence/local.jsonl')
     version=hashlib.sha256(pascal_version.encode()+(source/'amd_batch.py').read_bytes()).hexdigest() if raster else pascal_version
 
     if keep_fp16:
-        target=Path('build/rx5000-lab6-fp16')
-        logfile=Path('evidence/rx5000-lab6-fp16.jsonl')
+        target=Path('build/rx5000-lab7-fp16')
+        logfile=Path('evidence/rx5000-lab7-fp16.jsonl')
         version+='-native'
 
 def publish(path,data):

@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 x=stats.lab()
                 vendor=x['vendor_test']
                 assert vendor['neutral_queries']==(2 if mode in (1,2) else 0)
-                assert len(vendor['hidden'])==(4 if mode in (1,3) else 0)
+                assert len(vendor['hidden'])==(4 if mode in (1,2,3) else 0)
                 assert not vendor['requested_by_engine']
                 dispatch=x['dispatch']
                 assert dispatch['non_default_rate_calls']==int(mode!=4)

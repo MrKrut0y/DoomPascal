@@ -46,7 +46,7 @@ class Session:
             if kind==8 and target==1 and 1<=module<=len(MODULES) and offset<2**32:
                 watch['return_hint']=dict(image=MODULES[module-1],rva=hex(offset))
         vendor=dict(neutral_requested=mode in (1,2),neutral_queries=neutral,
-                    filter_requested=mode in (1,3),
+                    filter_requested=mode in (1,2,3),
                     hidden=[n for j,n in enumerate(AMD_EXTENSIONS) if hidden&(1<<j)],
                     requested_by_engine=[n for j,n in enumerate(AMD_EXTENSIONS) if requested&(1<<j)])
         def names_for(mask):

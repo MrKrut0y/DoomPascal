@@ -66,6 +66,13 @@ extern "C" VKAPI_ATTR void VKAPI_CALL startup_##name signature { \
 } static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
 #include "../build/startup.inc"
 #include "startup_frame.inc"
+#define DP_START_value(type,name,target,signature,args) \
+extern "C" VKAPI_ATTR type VKAPI_CALL startup_##name signature { \
+    startup_trace::Call dpCall(#name,lab6::api_##name); \
+    const type value=target args;dpCall.finish(#name,VK_SUCCESS);return value; \
+} static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
+#include "startup_device.inc"
+#undef DP_START_value
 #undef DP_START_VkResult
 #undef DP_START_void
 static PFN_vkVoidFunction startupRoute(const char* key){
@@ -73,6 +80,9 @@ static PFN_vkVoidFunction startupRoute(const char* key){
 #define DP_START_void DP_START_VkResult
 #include "../build/startup.inc"
 #include "startup_frame.inc"
+#define DP_START_value(type,name,target,signature,args) DP_START_VkResult(name,target,signature,args)
+#include "startup_device.inc"
+#undef DP_START_value
 #undef DP_START_VkResult
 #undef DP_START_void
     return nullptr;

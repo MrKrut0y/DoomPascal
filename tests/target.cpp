@@ -62,6 +62,12 @@ int main(){
     }
     startup_trace::Call idle("vkDeviceWaitIdle",lab6::api_vkDeviceWaitIdle);
     idle.finish("vkDeviceWaitIdle",VK_SUCCESS);
+    for(unsigned n=0;n<10;++n){
+        startup_trace::Call value("vkGetBufferDeviceAddress",lab6::api_vkGetBufferDeviceAddress);
+        value.finish("vkGetBufferDeviceAddress",VK_SUCCESS);
+        startup_trace::Call idle2("vkDeviceWaitIdle",lab6::api_vkDeviceWaitIdle);
+        idle2.finish("vkDeviceWaitIdle",VK_SUCCESS);
+    }
     std::thread worker([]{
         for(int i=0;i<3000;i++){
             startup_trace::Call c("vkCreateImage",lab6::api_vkCreateImage);
@@ -70,6 +76,9 @@ int main(){
     });
     worker.join();
     auto available=reinterpret_cast<PFN_vkVoidFunction>(vkCreateDevice);
+    for(int k=0;k<3200;++k)
+        assert(lab6::lookup("vkTestAvailable",true,available,available,startup_watch::next)==available);
+    assert(lab6::lookup("vkTestAvailable",true,available,available,startup_watch::next)==available);
     assert(!lab6::lookup("vkTestHidden",false,available,nullptr,startup_watch::next));
     assert(!lab6::lookup("vkInvalid/path",true,nullptr,nullptr,startup_watch::next));
     assert(lab6::lookup("vkTestBridge",true,nullptr,available,startup_watch::next)==available);

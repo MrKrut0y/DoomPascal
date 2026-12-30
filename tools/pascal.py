@@ -178,9 +178,13 @@ def cleanup():
 REPORT_PATH=None
 def save_lab(report,stats):
     global REPORT_PATH
-    report.update(lab='RX 5000 AMD Lab 6',experiment=stats.lab())
+    report.update(lab='RX 5000 AMD Lab 7',experiment=stats.lab())
     report['game_exe_sha256']=getattr(stats,'game_digest',None)
     report['first_frame']=stats.flight()
+    if not tr.keep_fp16 and tr.raster:
+        report['lab']='Lab 7 GTX control'
+        report['experiment']['precision']='FP32'
+        report['experiment']['vendor_test'].update(neutral_requested=False,filter_requested=False)
     if 'profile' not in report:report['profile']=stats.finish()
     if report.get('phase')!='waiting':
         x=report['experiment']
@@ -200,7 +204,7 @@ def save_lab(report,stats):
             and 0 < c.get('driver_start_us',0) <= (watch.get('last_us') or 0)]
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
-        name='RX5000-Lab6-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        name=('GTX-Control7-' if report['lab']=='Lab 7 GTX control' else 'RX5000-Lab7-')+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
         base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
         REPORT_PATH=base/name
     try:atomic(REPORT_PATH,payload)
@@ -226,7 +230,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,me
                 stats.started_at=time.time()
                 try:
                     save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
-                    print('AMD Lab 6 | '+str(REPORT_PATH),flush=True)
+                    print('AMD Lab 7 | '+str(REPORT_PATH),flush=True)
                     return pump(launch,notify,hits,loaded,setup,stats)
                 except Exception:
                     if not getattr(stats,'lab_finished',False):
@@ -362,7 +366,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         except (AttributeError,OSError,ValueError,TypeError):pass
                     save_lab(report,stats)
                     stats.lab_finished=True
-                    print('\nAMD Lab 6 | '+str(REPORT_PATH),flush=True)
+                    print('\nAMD Lab 7 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
@@ -416,14 +420,14 @@ def native_session(launch,notify,baseline):
             time.sleep(1)
 
 def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
-        *,selection=None,mode='auto',confirm=None,lab_mode=1):
+        *,selection=None,mode='auto',confirm=None,lab_mode=1,control=False):
     demand(lab_mode in (1,2,3,4),'Invalid lab mode.')
     demand(not (baseline and off),'Choose one RT mode.')
     # Resolve relative paths before switching to the private shader cache.
     if selection is None and action in ('check','play'):
         selection=locate() if mode=='auto' else installations.find(mode)
     def probe():
-        return gpucheck.check(ROOT,HOME,off=True,lab=True)
+        return gpucheck.check(ROOT,HOME,off=True,lab='gtx-control' if control else True)
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -460,9 +464,13 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             demand('steam.exe' in processes(),'Start Steam first.')
         print(('Xbox / Microsoft Store' if package else 'Direct' if direct else 'Steam')+' | '+str(game),flush=True)
         verified,profile,nvidia=probe()
-        demand(profile=='rt_off_native' and not nvidia,'This lab requires a compatible Radeon RX 5000.')
+        if control:
+            demand(profile=='rt_off' and nvidia and not direct and not package and lab_mode==1,
+                   'The GTX control is restricted to the verified Steam installation.')
+        else:
+            demand(profile=='rt_off_native' and not nvidia,'This lab requires a compatible Radeon RX 5000.')
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
-        flags=launch_flags(no_intro,profile=='native_rt')
+        flags=launch_flags(no_intro and lab_mode!=2,profile=='native_rt')
         extra={}
         if direct or package:
             flags=flags[2:]  # remove Steam's -applaunch and AppID
@@ -498,7 +506,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         if profile=='native_rt':notify('native',baseline)
         else:
             if profile in ('rt_off','rt_off_native'):notify('off')
-            prepare('rt_off_native')
+            prepare(profile)
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
             try:

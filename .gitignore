@@ -17,3 +17,5 @@
 __pycache__/
 *.pyc
 /DoomPascal.spec
+/GTX-Control.spec
+/DoomPascal-RX5000.spec

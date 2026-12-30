@@ -19,8 +19,9 @@ enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActiv
     fixedCalls, nonDefaultCalls, syncCalls, vendorReads, hiddenAmd, requestedAmd,
     avAt, avModule, avOffset, labWords };
 // Flight recorder follows the original Lab 5 words (see tools/lab6.py).
-constexpr unsigned flightHeader=8,flightCounts=128,flightThreads=128,flightDepth=64,
-    flightEvent=6,flightLane=2+flightEvent*flightDepth,flightQueries=2048,flightQuery=20;
+constexpr unsigned flightHeader=8,flightCounts=256,flightThreads=128,flightDepth=64,
+    flightEvent=6,idleDepth=32,idleCount=8,idleWords=6+idleDepth*flightEvent,
+    flightLane=3+flightEvent*flightDepth+idleWords*idleCount,flightQueries=8192,flightQuery=20;
 constexpr unsigned flightWords=flightHeader+flightCounts+flightThreads*flightLane+flightQueries*flightQuery;
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
 struct View {

@@ -151,16 +151,17 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 print('REPORT',report['experiment'],report['processed'],report['direct_exit'],flush=True)
                 assert report['game_exe_sha256']==p.digest(game/p.installations.EXE)
                 flight=report['first_frame']
+                assert flight['tracked_apis']>220 and not flight['lookups']['overflow']
                 assert flight['counts']['vkDestroyPipeline']==32,flight['counts']
                 assert flight['counts']['vkGetFenceStatus']==2
                 assert not flight['lost_thread_calls'] and not flight['frozen']
                 assert any(e['api']=='vkDestroyPipeline' and e.get('result')==0 for e in flight['recent'])
                 x=report['experiment']
                 assert bool(x['vendor_test']['neutral_queries'])==(mode in (1,2))
-                assert x['vendor_test']['filter_requested']==(mode in (1,3))
+                assert x['vendor_test']['filter_requested']==(mode in (1,2,3))
                 calls=report['vulkan_startup']['calls']
                 assert calls['vkGetFenceStatus']==2 and calls['vkResetFences']==1
-                assert bool(x['vendor_test']['hidden'])==(mode in (1,3))
+                assert bool(x['vendor_test']['hidden'])==(mode in (1,2,3))
                 dispatch=x['dispatch']
                 assert dispatch['fixed_rate_calls']==int(mode!=4) and not dispatch['non_default_rate_calls']
                 assert dispatch['sync2_calls']==(2 if mode!=4 else 0)
@@ -168,7 +169,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert dispatch['called']==dispatch['bridged'] and len(dispatch['missing'])==3
                 g=report['graphics_pipelines']
                 assert report['direct_exit']=='0x00000000' and report['profile']['attached']==1
-                assert x['device_id']=='15e7' and x['game_proxy_seen'] and all(x['flags'].values())
+                assert x['device_id']=='15e7' and x['game_proxy_seen'] and all(v==(key!='skip_intro' or mode!=2) for key,v in x['flags'].items())
                 assert x['mode']==mode and x['fp16_modules']==2
                 assert g['successful']==24 and not g['incomplete_count'] and g['startup_serial']==(mode==4)
                 assert report['processed']==0 and not report['errors'] and not g['malformed_lines']

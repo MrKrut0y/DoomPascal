@@ -75,7 +75,7 @@ int main(int argc,char** argv){
     auto gpu=(VkPhysicalDevice)1;
     const auto mode=rtstats::labMode();
     const bool neutral=capture() && (mode==1 || mode==2) && device!=0x67df;
-    const bool filter=capture() && (mode==1 || mode==3) && device!=0x67df;
+    const bool filter=capture() && (mode==1 || mode==2 || mode==3) && device!=0x67df;
     VkPhysicalDeviceProperties p{};
     VkPhysicalDeviceProperties2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     trace_vkGetPhysicalDeviceProperties(gpu,&p);

@@ -26,9 +26,9 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
             print(mode,a,flush=True)
             watch=stats.lab()['startup_watch']
             assert watch['enabled'] and watch['access_violations']==2 and watch['last_access']=='execute' and watch['execute_target']=='null'
-            assert watch['trace_cutoff']==254074
+            assert watch['trace_cutoff']==254094
             f=stats.flight()
-            assert f['frozen'] and f['cutoff']==254074 and f['thread']==watch['last_thread']
+            assert f['frozen'] and f['cutoff']==254094 and f['thread']==watch['last_thread']
             assert f['counts']['vkResetFences']==120000 and f['counts']['vkCreateImage']==3000
             assert len(f['on_fault_thread'])==64 and not f['lost_thread_calls']
             assert f['on_fault_thread'][-2]['api']=='vkDeviceWaitIdle'
@@ -37,9 +37,23 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
             assert 'result' not in f['on_fault_thread'][-1]
             assert not f['milestones']['vkAcquireNextImageKHR']
             assert f['lookups']['rejected_names']==1
+            assert f['fault_after_idle']['next_call']=='vkResetCommandPool'
+            assert f['fault_after_idle']['ordinal']==11 and f['fault_after_idle']['gap_us']>=0
+            assert f['lookups']['overflow']==0
+            assert f['lookups']['available']==dict(device=['vkTestAvailable'],instance=[])
+            windows=f['device_idle_windows']
+            assert [w['ordinal'] for w in windows]==list(range(4,12))
+            assert all(w['on_fault_thread'] and w['result']==0 for w in windows)
+            for w in windows[:-1]:
+                assert [v['api'] for v in w['following']]==['vkGetBufferDeviceAddress','vkDeviceWaitIdle']
+                assert all(v['result']==0 and v['after_us']>=0 for v in w['following'])
+            last=windows[-1]['following']
+            assert len(last)==1 and last[0]['api']=='vkResetCommandPool' and 'result' not in last[0]
+            assert f['tracked_apis']>220 and f['counts']['vkGetBufferDeviceAddress']==10
+            print('PASS idle trace rollover, per-thread follow-up, pending call and available names')
             assert [(e['scope'],e['loader_available'],e['game_available']) for e in f['lookups']['entries']]==[('instance',True,False),('device',False,True)]
             assert all(e['on_fault_thread'] for e in f['lookups']['entries'])
-            print('PASS ring at 254074, per-thread isolation, null cutoff, missing/hidden/bridged lookup filtering')
+            print('PASS ring at 254094, per-thread isolation, null cutoff, missing/hidden/bridged lookup filtering')
             assert watch['return_hint']['image']=='game' and int(watch['return_hint']['rva'],16)>0
             assert 0<=watch['first_us']<watch['last_us']<=watch['end_us'] and watch['last_thread']
             assert a['eligible']==a['entered']==a['returned']==2 and a['nonzero']==1

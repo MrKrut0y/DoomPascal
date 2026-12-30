@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 VERSION='0.6.0'
-REPORT='gpu-check-rx5000-lab6.txt'
+REPORT='gpu-check-rx5000-lab7.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
@@ -182,7 +182,11 @@ def check(root,home,off=False,*,lab=False):
         if code!=0 or not choices:
             if not code:lines.append('probe_reason=missing_gpu_status')
             raise RuntimeError('No eligible GPU found.')
-        if lab:
+        if lab=='gtx-control':
+            choices=[c for c in choices if c[4]=='pascal' and c[5] and '| PCI 10de:1b06 |' in c[3]]
+            if not choices:raise RuntimeError('Control build requires a compatible GTX 1080 Ti.')
+            lines.append('gtx_control=eligible')
+        elif lab:
             choices=[c for c in choices if c[4]=='rt_off' and lines[c[2]+1:c[2]+2]==['rx5000_fp16=1']
                     and re.search(r'\| PCI 1002:(?:731e|731f|7340) \|',c[3])]
             if not choices:
