@@ -15,6 +15,15 @@ extern "C" char chain_marker,chain_first[],chain_end[];
 extern "C" char mix_marker,mix_first[],load_marker,load_first[],bit_marker,bit_first[];
 extern "C" void run_load(const TestVec*,TestVec*,int);
 extern "C" void run_bit(const TestVec*,TestVec*,int);
+extern "C" char interleave_marker,interleave_first[];
+extern "C" void run_interleave(const TestVec*,TestVec*,int);
+asm(".text\n.p2align 7\nrun_interleave:\n"
+    "vmovdqu (%rcx),%ymm3\nvmovdqu 32(%rcx),%ymm4\n"
+    "test %r8d,%r8d\njz interleave_first\ninterleave_marker: ud2\n"
+    "interleave_first: vfmadd231ps %xmm4,%xmm4,%xmm3\n"
+    "vunpcklps %xmm4,%xmm3,%xmm3\nvblendps $4,%xmm4,%xmm3,%xmm3\n"
+    "vfmadd231ps %xmm4,%xmm4,%xmm3\n"
+    "vmovdqu %ymm3,(%rdx)\nvzeroupper\nret\n");
 asm(".text\n.p2align 7\nrun_load:\n"
     "vmovdqu (%rcx),%ymm3\nvmovdqu 32(%rcx),%ymm4\n"
     "test %r8d,%r8d\njz load_first\nload_marker: ud2\n"
@@ -65,9 +74,9 @@ asm(".text\nrun_compare:\n"
 static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
     auto addr=p->ExceptionRecord->ExceptionAddress;
     if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
-       (addr!=&marker && addr!=&fmarker && addr!=&chain_marker && addr!=&mix_marker && addr!=&load_marker && addr!=&bit_marker))return EXCEPTION_CONTINUE_SEARCH;
+       (addr!=&interleave_marker && addr!=&marker && addr!=&fmarker && addr!=&chain_marker && addr!=&mix_marker && addr!=&load_marker && addr!=&bit_marker))return EXCEPTION_CONTINUE_SEARCH;
     auto record=*p->ExceptionRecord;
-    record.ExceptionAddress=addr==&load_marker?load_first:addr==&bit_marker?bit_first:addr==&marker?&comparison:addr==&chain_marker?chain_first:addr==&mix_marker?mix_first:fcompare;
+    record.ExceptionAddress=addr==&interleave_marker?interleave_first:addr==&load_marker?load_first:addr==&bit_marker?bit_first:addr==&marker?&comparison:addr==&chain_marker?chain_first:addr==&mix_marker?mix_first:fcompare;
     EXCEPTION_POINTERS test{&record,p->ContextRecord};
     test.ContextRecord->Rip=reinterpret_cast<uintptr_t>(record.ExceptionAddress);
     LONG result=cpu_lab::on_fault(&test);
@@ -177,7 +186,7 @@ int main(){
         if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
     if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
-    static_assert(field_count==276);
+    static_assert(field_count==286);
     if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
        !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples]){
         std::puts("FAIL instruction cache or timing coverage");return 9;
@@ -210,6 +219,15 @@ int main(){
     if(stats[exceptions]-calls0!=8192 || stats[batched]-fma0!=4096 ||
        stats[avx_grouped]-avx0!=8192 || !stats[memory_gap_samples] ||
        stats[unknown] || stats[bad_context])return 14;
+    auto initial=stats[exceptions],grouped_before=stats[batched];
+    for(int t=0;t<4096;++t){
+        run_interleave(data,&output,hf);
+        for(int j=0;j<8;++j)if(output[j]!=(j>=4?0u:j==0?0x41100000u:0x40c00000u))return 15;
+    }
+    LONG64 misses=0;
+    for(int i=fill_base;i<split_hits;++i)misses+=stats[i];
+    if(stats[exceptions]-initial!=4096 || stats[batched]-grouped_before!=4096 ||
+       stats[cache_hits]+misses!=stats[exceptions] || stats[process_id]!=GetCurrentProcessId())return 16;
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);
@@ -222,5 +240,6 @@ int main(){
     std::printf("PASS VFMADD231PS: 4096 mixed chains, %.3f us/op, sampled fast=%lld grouped across gaps=%lld\n",
         operation_us,stats[packed_samples],stats[gap_samples]);
     std::puts("PASS mixed memory FMA3 and AVX2: 20480 instructions, 8192 exceptions, 12288 avoided");
+    std::puts("PASS unpack and blend: 4096 extra FMA3 operations grouped, cache totals verified");
     return 0;
 }

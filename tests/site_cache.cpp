@@ -16,8 +16,12 @@ int main(){
     for(DWORD mode:{PAGE_EXECUTE_READWRITE,PAGE_READONLY,PAGE_EXECUTE_WRITECOPY,PAGE_EXECUTE_READ|PAGE_GUARD}){
         remember(p,owner,mode,bytes,op);assert(!lookup(p,owner));
     }
-    memcpy(p+4091,bytes,6);remember(p+4091,owner,PAGE_EXECUTE_READ,bytes,op);
+    memcpy(p+4091,bytes,6);assert(remember(p+4091,owner,PAGE_EXECUTE_READ,bytes,op,5)==Fill::boundary);
     assert(!lookup(p+4091,owner));
+    assert(remember(p+4091,owner,PAGE_EXECUTE_READ,bytes,op,6)==Fill::split);
+    assert(lookup(p+4091,owner));
+    p[4096]^=1;assert(!lookup(p+4091,owner));p[4096]^=1;
+    assert(lookup(p+4091,owner));
     remember(p,owner,PAGE_EXECUTE_READ,bytes,op);
     assert(lookup(p,owner) && !lookup(p,GetModuleHandleW(L"kernel32.dll")));
     for(unsigned j=0;j<6;++j){p[j]^=1;assert(!lookup(p,owner));p[j]^=1;}
@@ -40,8 +44,13 @@ int main(){
         memcpy(q,bytes,6);remember(q,owner,PAGE_EXECUTE_READ,bytes,op);
     }
     assert(lookup(p,owner));
+    assert(remember(p,owner,PAGE_EXECUTE_READ,bytes,op)==Fill::existing);
+    assert(remember(p,owner,PAGE_EXECUTE_READ,bytes,Op{})==Fill::ineligible);
+    auto changed=op;changed.size--;
+    assert(remember(p,owner,PAGE_EXECUTE_READ,bytes,changed)==Fill::changed);
     unsigned misses=0;
     for(unsigned j=1024;j<65536;++j)if(!lookup(p+j*8,owner))++misses;
     assert(misses>10000);
+    std::printf("Cache stress: %u hits out of 64512 sites\n",64512-misses);
     std::puts("PASS changed bytes, image, protections, page end, eight concurrent threads, saturation");
 }

@@ -5,7 +5,8 @@ namespace cpu_lab {
 // Bounded VEX.128 work between two FMA instructions. No stores, branches,
 // integer flag changes or speculative reads while decoding.
 struct GapOp {
-    enum Type {move,shuffle,permute,xor_bits,and_bits,or_bits,broadcast,mul,add,sub} type{};
+    enum Type {move,aligned_move,shuffle,permute,xor_bits,and_bits,or_bits,broadcast,mul,add,sub,
+               unpack_lo,unpack_hi,blend,low_high,high_low} type{};
     Op operand{};
     unsigned size{};
 };
@@ -23,15 +24,22 @@ inline bool decode_gap(const unsigned char* p,size_t n,GapOp& g) noexcept {
     unsigned b=ext && !(p[1]&32)?8:0,x=ext && !(p[1]&64)?8:0;
     o.rhs=(m&7)|b;
     bool imm=false;
-    if(map==1 && !o.lhs && ((!pp && code==0x10) || (code==0x6f && pp==2) ||
-       (!o.memory && ((!pp && code==0x28) || (code==0x6f && pp==1)))))g.type=GapOp::move;
-    else if(map==2 && pp==1 && code==0x18 && !o.lhs && o.memory){
+    if(map==1 && !o.lhs && ((!pp && code==0x10) || (code==0x6f && pp==2)))g.type=GapOp::move;
+    else if(map==1 && !o.lhs && ((!pp && code==0x28) || (code==0x6f && pp==1))){
+        g.type=GapOp::aligned_move;
+    }else if(map==3 && pp==1 && code==0x0c){
+        g.type=GapOp::blend;imm=true;
+    }else if(map==2 && pp==1 && code==0x18 && !o.lhs && o.memory){
         g.type=GapOp::broadcast;o.bytes=4;
     }else if(map==1 && !pp && code==0xc6){g.type=GapOp::shuffle;imm=true;}
     else if(!o.lhs && pp==1 && ((map==1 && code==0x70) || (map==3 && code==4))){
         g.type=GapOp::permute;imm=true;
     }else if(map==1 && !pp){
         switch(code){
+        case 0x12:if(o.memory)return false;g.type=GapOp::high_low;break;
+        case 0x16:if(o.memory)return false;g.type=GapOp::low_high;break;
+        case 0x14:g.type=GapOp::unpack_lo;break;
+        case 0x15:g.type=GapOp::unpack_hi;break;
         case 0x54:g.type=GapOp::and_bits;break;
         case 0x56:g.type=GapOp::or_bits;break;
         case 0x57:g.type=GapOp::xor_bits;break;
@@ -51,7 +59,9 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g) noexcept {
     uint32_t x[4],y[4]{},out[4];
     std::memcpy(x,regs+o.lhs,16);
     if(o.memory){
-        if(!readOperand(address(c,o),y,o.bytes))return false;
+        auto addr=address(c,o);
+        if(g.type==GapOp::aligned_move && (addr&15))return false;
+        if(!readOperand(addr,y,o.bytes))return false;
     }else std::memcpy(y,regs+o.rhs,16);
     if(g.type==GapOp::mul || g.type==GapOp::add || g.type==GapOp::sub){
         if((c.MxCsr&0x1f80)!=0x1f80)return false;
@@ -69,7 +79,12 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g) noexcept {
     }else for(unsigned i=0;i<4;i++){
         auto index=(o.imm>>(2*i))&3;
         switch(g.type){
-            case GapOp::move:out[i]=y[i];break;
+            case GapOp::move:case GapOp::aligned_move:out[i]=y[i];break;
+            case GapOp::unpack_lo:out[i]=(i&1?y:x)[i/2];break;
+            case GapOp::unpack_hi:out[i]=(i&1?y:x)[2+i/2];break;
+            case GapOp::blend:out[i]=(o.imm&(1u<<i))?y[i]:x[i];break;
+            case GapOp::low_high:out[i]=i<2?x[i]:y[i-2];break;
+            case GapOp::high_low:out[i]=i<2?y[i+2]:x[i];break;
             case GapOp::broadcast:out[i]=y[0];break;
             case GapOp::xor_bits:out[i]=x[i]^y[i];break;
             case GapOp::and_bits:out[i]=x[i]&y[i];break;

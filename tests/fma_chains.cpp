@@ -28,6 +28,16 @@ static LONG CALLBACK probe(EXCEPTION_POINTERS* e){
     test(sequence+80,11,2);
     c.EFlags|=0x100;test(sequence,10,0);c.EFlags&=~0x100u;
     c.Rax=0;test(bad_read,5,0);
+    const unsigned char aligned[]={0xc5,0xf8,0x28,0x18}; // vmovaps xmm3,[rax]
+    GapOp gap;
+    assert(decode_gap(aligned,4,gap));
+    alignas(16) char data[32]{};
+    M128A high[16]{};
+    auto before=c.Rip;
+    c.Rax=uintptr_t(data+1);
+    assert(!run_gap(c,high,gap) && c.Rip==before);
+    c.Rax=uintptr_t(data);
+    assert(run_gap(c,high,gap) && c.Rip==before+4);
     c.Rip=uintptr_t(finish);
     return EXCEPTION_CONTINUE_EXECUTION;
 }

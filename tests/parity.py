@@ -42,9 +42,16 @@ for gap in ('vmulps xmm2,xmm3,xmm4','vaddps xmm2,xmm3,xmm4','vsubps xmm2,xmm3,xm
             'vpermilps xmm2,[rcx+20],27', 'vmulps xmm4,xmm2,[rcx+12]'):
     add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd213ps xmm3,xmm4,[rcx+8]')
 add('vfmadd231ps xmm3,xmm4,xmm2; vmovaps xmm3,xmm2; vfmadd231ps xmm3,xmm4,[rcx]')
+for gap in ('vunpcklps xmm3,xmm2,xmm4','vunpckhps xmm4,xmm3,[rcx+4]',
+            'vmovlhps xmm2,xmm4,xmm3','vmovhlps xmm4,xmm2,xmm3',
+            'vblendps xmm4,xmm2,xmm3,11','vblendps xmm3,xmm3,[rcx+12],246',
+            'vmovaps xmm3,[rcx]','vmovdqa xmm4,[rcx+16]',
+            'vmovaps xmm4,xmm3; vmovaps xmm2,xmm3; vmovaps xmm4,xmm2; vmovaps xmm2,xmm3',
+            'vmovaps xmm4,xmm3; vunpcklps xmm2,xmm3,xmm4; vmovaps xmm4,xmm2; vmovaps xmm2,xmm3; vmovlhps xmm2,xmm4,xmm3'):
+    add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
 end_gaps=len(cases)
 for gap in ('nop','vxorps ymm2,ymm3,ymm4','vmovaps xmm3,xmm2; nop',
-            'vmovaps xmm4,xmm3; vmovaps xmm2,xmm3; vmovaps xmm4,xmm2; vmovaps xmm2,xmm3'):
+            'vmovaps xmm4,xmm3; '*5+'vmovaps xmm2,xmm3'):
     add('vfmadd231ps xmm3,xmm4,xmm2; '+gap+'; vfmadd231ps xmm3,xmm4,xmm2')
 add('vpcmpeqd ymm3,ymm4,ymm2; vpxor ymm4,ymm4,ymm3; vpor ymm2,ymm3,ymm2; vpmovmskb r10d,ymm2')
 body=r'''
@@ -116,7 +123,7 @@ int main(){
  for(auto& t:trials){
     live=&t;
     for(int j=0;j<128;j++){
-        unsigned src[40],a[28]{},b[28]{};
+        alignas(16) unsigned src[40],a[28]{},b[28]{};
         for(auto& word:src)word=g();
         if(j<8 && t.name[1]=='f'){
             unsigned vals[3]={0x7fc01aaa,0x7fc02bbb,0x7fc03ccc};

@@ -1,5 +1,5 @@
 #pragma once
-// CPU Lab 6. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 7. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
@@ -11,7 +11,9 @@
 namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
-    peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples, field_count };
+    peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples,
+    fill_base, split_hits=fill_base+8, process_id, field_count };
+static_assert(unsigned(Fill::boundary)==7 && field_count==286);
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline LONG64 stamp() noexcept {
@@ -147,39 +149,46 @@ inline unsigned adjacent_integer(CONTEXT& c,size_t available,ChainState& chain,u
     return total;
 }
 inline bool batch_fma=false;
+inline bool fma_prefix(const unsigned char* p) noexcept {
+    return p[0]==0xc4 && (p[1]&31)==2 && (p[2]&3)==1 &&
+           p[3]>=0x96 && p[3]<=0xbf && (p[3]&15)>=6;
+}
 inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
                          ChainState* chain=nullptr) noexcept {
     if(!batch_fma || !may_group(c))return 0;
     unsigned extra=0;
     while(extra<15 && available>=5){
         auto p=reinterpret_cast<const unsigned char*>(c.Rip);
-        GapOp gap[3];
-        unsigned n=0,skip=0;
-        while(n<3 && chain && chain->high && available-skip>=9 &&
-              decode_gap(p+skip,available-skip,gap[n])){
-            skip+=gap[n++].size;
-        }
-        if(available-skip<5)break;
-        p+=skip;
-        if(p[0]!=0xc4 || (p[1]&31)!=2 || (p[2]&3)!=1 ||
-           p[3]<0x96 || p[3]>0xbf || (p[3]&15)<6)break;
         Op next{};
-        size_t left=available-skip;
-        if(!decode(p,left>15?15:unsigned(left),next) || next.kind!=Kind::fma)break;
-        bool memory=next.memory;
-        // Commit in program order. A failed load leaves RIP at the exact
-        // unexecuted instruction, with prior registers already committed.
-        for(unsigned i=0;i<n;++i){
-            memory|=gap[i].operand.memory;
-            if(!run_gap(c,chain->high,gap[i]))return extra;
+        unsigned skip=0;
+        bool memory=false;
+        // Consecutive FMAs dominate the samples. Skip gap setup on this path.
+        if(fma_prefix(p)){
+            if(!decode(p,available>15?15:unsigned(available),next) || next.kind!=Kind::fma)break;
+        }else{
+            if(!chain || !chain->high || available<9 || (p[0]!=0xc4 && p[0]!=0xc5))break;
+            GapOp gap[5];
+            unsigned n=0;
+            while(n<5 && available-skip>=9 && decode_gap(p+skip,available-skip,gap[n])){
+                skip+=gap[n++].size;
+            }
+            if(!n || available-skip<5 || !fma_prefix(p+skip))break;
+            auto left=available-skip;
+            if(!decode(p+skip,left>15?15:unsigned(left),next) || next.kind!=Kind::fma)break;
+            // Commit in program order. A failed load leaves RIP at the exact
+            // unexecuted instruction, with prior registers already committed.
+            for(unsigned i=0;i<n;++i){
+                memory|=gap[i].operand.memory;
+                if(!run_gap(c,chain->high,gap[i]))return extra;
+            }
         }
         if(!apply(c,next,sample,chain))break;
-        if(sample && n){
+        if(sample && skip){
             ++sample->gaps;
-            if(memory)++sample->memory_gaps;
+            if(memory || next.memory)++sample->memory_gaps;
         }
         ++extra;
-        available=left-next.size;
+        available-=skip+next.size;
     }
     return extra;
 }
@@ -203,7 +212,12 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     unsigned size=0;
     unsigned char bytes[15]{};
     Op decoded{};
-    if(!hit){
+    if(hit && cached->size>left){
+        // lookup verified bytes in both pages. Bound subsequent operations to
+        // the end of the second page, just like an ordinary same-page hit.
+        left=cached->size+page_left(c.Rip+cached->size);
+        InterlockedIncrement64(counters+split_hits);
+    }else if(!hit){
         MEMORY_BASIC_INFORMATION region{};
         if(!VirtualQuery(p,&region,sizeof(region)) || region.AllocationBase!=image ||
            region.Type!=MEM_IMAGE || region.State!=MEM_COMMIT ||
@@ -213,7 +227,8 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         size=left>15?15:unsigned(left);
         std::memcpy(bytes,p,size);
         if(decode(bytes,size,decoded)){
-            remember(p,image,region.Protect,bytes,decoded);
+            auto fill=remember(p,image,region.Protect,bytes,decoded,size);
+            InterlockedIncrement64(counters+fill_base+unsigned(fill));
             cached=&decoded;
         }else cached=nullptr;
     }
@@ -286,6 +301,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     return EXCEPTION_CONTINUE_EXECUTION;
 }
 inline void start(volatile LONG64* report) noexcept {
+    InterlockedExchange64(report+process_id,GetCurrentProcessId());
     State mode=detect();
     if(mode==enabled){
         unsigned a,b,c,d;

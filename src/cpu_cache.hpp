@@ -19,37 +19,60 @@ inline unsigned bucket(uintptr_t key) noexcept {
     return unsigned(((key^(key>>16))*0x9e3779b1u)>>18)&(site_count-1);
 }
 inline unsigned page_left(uintptr_t key) noexcept {return 4096-(key&4095);}
+// A separate probe range breaks up clusters of unrelated hot instructions.
+// Published entries are immutable, so the first empty slot still ends a search.
+inline unsigned alternate(uintptr_t key) noexcept {
+    return unsigned(((key^(key>>27))*0xd6e8feb86659fd93ULL)>>50);
+}
+enum class Fill { inserted, split, existing, changed, busy, full, ineligible, boundary };
 inline const Op* lookup(const unsigned char* p,HMODULE owner) noexcept {
     auto key=uintptr_t(p);
     if(!owner || key<=1)return nullptr;
     unsigned base=bucket(key);
-    for(unsigned j=0;j<8;++j){
-        auto& site=sites[(base+j)&(site_count-1)];
+    for(unsigned j=0;j<16;++j){
+        if(j==8)base=alternate(key);
+        auto& site=sites[(base+(j&7))&(site_count-1)];
         auto found=site.key.load(std::memory_order_acquire);
         if(!found)break;
         if(found==key){
-            if(site.owner==owner && !std::memcmp(p,site.bytes,site.op.size))return &site.op;
+            if(site.owner!=owner)break;
+            unsigned char copy[15];
+            if(site.op.size>page_left(key)){
+                // Verify both halves without dereferencing the following page.
+                SIZE_T got=0;
+                if(!ReadProcessMemory(GetCurrentProcess(),p,copy,site.op.size,&got) ||
+                   got!=site.op.size)break;
+                p=copy;
+            }
+            if(!std::memcmp(p,site.bytes,site.op.size))return &site.op;
             break;
         }
     }
     return nullptr;
 }
-inline void remember(const unsigned char* p,HMODULE owner,DWORD protection,
-                     const unsigned char* bytes,const Op& op) noexcept {
+inline Fill remember(const unsigned char* p,HMODULE owner,DWORD protection,
+                     const unsigned char* bytes,const Op& op,size_t verified=0) noexcept {
     auto key=uintptr_t(p);
     if(key<=1 || !owner || protection!=PAGE_EXECUTE_READ ||
-       op.size<4 || op.size>15 || op.size>page_left(key))return;
+       op.size<4 || op.size>15)return Fill::ineligible;
+    // Only admit split instructions if a single VirtualQuery region covers them.
+    const bool split=op.size>page_left(key);
+    if(split && verified<op.size)return Fill::boundary;
     unsigned base=bucket(key);
-    for(unsigned j=0;j<8;++j){
-        auto& site=sites[(base+j)&(site_count-1)];
+    for(unsigned j=0;j<16;++j){
+        if(j==8)base=alternate(key);
+        auto& site=sites[(base+(j&7))&(site_count-1)];
         uintptr_t empty=0;
-        if(site.key.compare_exchange_strong(empty,1,std::memory_order_relaxed)){
+        if(site.key.compare_exchange_strong(empty,1,std::memory_order_acquire)){
             site.owner=owner;site.op=op;
             std::memcpy(site.bytes,bytes,op.size);
             site.key.store(key,std::memory_order_release);
-            return;
+            return split?Fill::split:Fill::inserted;
         }
-        if(empty==key || empty==1)return;
+        if(empty==1)return Fill::busy;
+        if(empty==key)return site.owner==owner && site.op.size==op.size &&
+            !std::memcmp(site.bytes,bytes,op.size)?Fill::existing:Fill::changed;
     }
+    return Fill::full;
 }
 }

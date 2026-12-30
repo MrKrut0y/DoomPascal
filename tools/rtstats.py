@@ -16,7 +16,28 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<276Q")
+CPU=struct.Struct("<286Q")
+FILL_REASONS=('inserted','split_inserted','already_present','changed','busy','full','ineligible','boundary')
+kernel=ctypes.WinDLL('kernel32')
+user=ctypes.WinDLL('user32')
+kernel.OpenProcess.restype=ctypes.c_void_p
+user.GetForegroundWindow.restype=ctypes.c_void_p
+
+def game_activity(pid):
+    """Read only process time and focus, never include identifiers in the report."""
+    if not pid:return None,None
+    owner=ctypes.c_uint32()
+    user.GetWindowThreadProcessId(ctypes.c_void_p(user.GetForegroundWindow()),ctypes.byref(owner))
+    focus=owner.value==pid if owner.value else None
+    h=ctypes.c_void_p(kernel.OpenProcess(0x1000,False,ctypes.c_uint32(pid)))
+    if not h:return None,focus
+    try:
+        times=[ctypes.c_uint64() for _ in range(4)]
+        if kernel.GetProcessTimes(h,*(ctypes.byref(t) for t in times)):
+            return (times[0].value,times[2].value+times[3].value),focus
+        return None,focus
+    finally:
+        kernel.CloseHandle(h)
 
 def fma_name(slot):
     opcode, variant=divmod(slot,8)
@@ -44,6 +65,7 @@ class Session:
         self.history=[]
         self.window=None
         self.slow=[]
+        self.intervals=[]
         self.low_mb=None
         freq=ctypes.c_int64()
         self.frequency=freq.value if ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(freq)) else 0
@@ -65,6 +87,7 @@ class Session:
         sections=dict(lookup=micro(look),operand_read=micro(read),fma_math=micro(math),
                       other=micro(max(0,ticks-look-read-math)))
         fast=dict(hits=hits,hit_percent=round(100*hits/calls,2) if calls else None,
+                  split_hits=result[284],fill_results=dict(zip(FILL_REASONS,result[276:284])),
                   hit_samples=hot,mean_hit_lookup_us=micro(hot_ticks,hot),
                   miss_samples=max(0,sampled-hot),
                   mean_miss_lookup_us=micro(max(0,look-hot_ticks),max(0,sampled-hot)))
@@ -106,18 +129,19 @@ class Session:
         self.history.append(point)
         self.history=self.history[-60:]
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
-                      recent_samples=self.history,slow_present_windows=self.slow)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-6.json'
+                      recent_samples=self.history,slow_present_windows=self.slow,
+                      recent_windows=self.intervals)
+        dest=queue.parent.parent/'evidence'/'cpu-lab-7.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 6 report could not be saved.',flush=True)
+            if final:print('CPU Lab 7 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 6',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 7',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
@@ -131,16 +155,25 @@ class Session:
         present=self.presents()
         if not present:return
         cpu=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
-        now=(elapsed,present,cpu[20],cpu[24],cpu[21])
+        activity,focus=game_activity(cpu[285])
+        now=(elapsed,present,cpu[20],cpu[24],cpu[21],activity,cpu[276:284],cpu[274],cpu[284])
         if self.window is not None:
             previous=self.window
             dt=elapsed-previous[0]
             count=present-previous[1]
-            if dt<=3 and count>=0:
+            if 0<dt<=3 and count>=0:
+                cores=None
+                if activity and previous[5] and activity[0]==previous[5][0]:
+                    cores=round(max(0,activity[1]-previous[5][1])/(dt*1e7),3)
+                fills={k:v-old for k,v,old in zip(FILL_REASONS,now[6],previous[6]) if v>old}
                 row=dict(end_seconds=round(elapsed,3),seconds=round(dt,3),
                          presents=count,exceptions=now[2]-previous[2],
                          hits=now[3]-previous[3],avoided=now[4]-previous[4],
+                         avoided_avx2=now[7]-previous[7],split_hits=now[8]-previous[8],
+                         cache_fills=fills,game_cpu_cores=cores,foreground=focus,
                          available_ram_mb=available_mb())
+                self.intervals.append(row)
+                self.intervals=self.intervals[-120:]
                 self.slow.append(row)
                 self.slow.sort(key=lambda w:(w['presents']/w['seconds'],-w['end_seconds']))
                 del self.slow[12:]
