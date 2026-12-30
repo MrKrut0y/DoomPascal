@@ -6,7 +6,6 @@
 #define PIPELINE_TEST 1
 #define MESH_CHECK 1
 #define AMD_RASTER 1
-#define NATIVE_OFF 1
 #include "../src/proxy.cpp"
 #include <cassert>
 #include <thread>

@@ -76,7 +76,7 @@ inline unsigned labMode(){
     const auto n=p?p[labOffset+mode]:0;
     return (n>=1 && n<=4)?unsigned(n):4u;
 }
-inline bool widenHalf(){return false;}
+inline bool widenHalf(){return true;}
 inline bool experiment(){
     auto ptr=counters();
     return ptr && (ptr[count+3]&1)!=0;

@@ -62,7 +62,7 @@ int main(){
         std::printf("\nRT_pipeline=%d AS=%d deferred=%d address=%d swapchain=%d ray_query=%d FP16=%d mesh_NV=%d\nstatus=%s\n",
             c.pipeline,c.accel,c.deferred,c.address,c.swap,c.query,c.fp16,c.mesh,c.status());
         if(c.nativeOff() || c.pascalOff())std::puts("rt_off_available=1");
-        if(c.rx5000Off())std::puts("rx5000_fp16=1");
+        if(c.polarisOff())std::puts("polaris_fp32=1");
         candidate|=c.eligible() || c.native() || c.raster();
     }
     stage("vkDestroyInstance");

@@ -47,7 +47,7 @@ class Session:
         fmt=dict(queries=seen,original=f'{before:08x}' if seen else None,
                  reported=f'{after:08x}' if seen else None,adjusted=bool(seen and before!=after))
         names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
-        return dict(mode=mode,precision='FP16',launcher_format91=fmt,startup_watch=watch,
+        return dict(mode=mode,precision='FP32',launcher_format91=fmt,startup_watch=watch,
                     dispatch=dispatch,target=dict(requested='control',
                                 pair_seen=pairs,eligible=eligible,applied=applied,fragment_failures=fail,
                                 entered=entered,returned=returned,nonzero=failed),

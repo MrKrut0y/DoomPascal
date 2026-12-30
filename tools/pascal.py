@@ -178,7 +178,7 @@ def cleanup():
 REPORT_PATH=None
 def save_lab(report,stats):
     global REPORT_PATH
-    report.update(lab='RX 5000 AMD Lab 4',experiment=stats.lab())
+    report.update(lab='AMD Polaris Lab 1',experiment=stats.lab())
     if 'profile' not in report:report['profile']=stats.finish()
     if report.get('phase')!='waiting':
         x=report['experiment']
@@ -198,7 +198,7 @@ def save_lab(report,stats):
             and 0 < c.get('driver_start_us',0) <= (watch.get('last_us') or 0)]
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
-        name='RX5000-Lab4-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        name='Polaris-Lab1-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
         base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
         REPORT_PATH=base/name
     try:atomic(REPORT_PATH,payload)
@@ -223,7 +223,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,me
                 stats.started_at=time.time()
                 try:
                     save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
-                    print('AMD Lab 4 | '+str(REPORT_PATH),flush=True)
+                    print('AMD Polaris Lab 1 | '+str(REPORT_PATH),flush=True)
                     return pump(launch,notify,hits,loaded,setup,stats)
                 except Exception:
                     if not getattr(stats,'lab_finished',False):
@@ -359,7 +359,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         except (AttributeError,OSError,ValueError,TypeError):pass
                     save_lab(report,stats)
                     stats.lab_finished=True
-                    print('\nAMD Lab 4 | '+str(REPORT_PATH),flush=True)
+                    print('\nAMD Polaris Lab 1 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
@@ -457,7 +457,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             demand('steam.exe' in processes(),'Start Steam first.')
         print(('Xbox / Microsoft Store' if package else 'Direct' if direct else 'Steam')+' | '+str(game),flush=True)
         verified,profile,nvidia=probe()
-        demand(profile=='rt_off_native' and not nvidia,'This lab requires a compatible Radeon RX 5000.')
+        demand(profile=='rt_off' and not nvidia,'This lab requires a compatible Radeon RX 470/480/570/580.')
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         flags=launch_flags(no_intro,profile=='native_rt')
         extra={}
@@ -489,7 +489,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         if profile=='native_rt':notify('native',baseline)
         else:
             if profile in ('rt_off','rt_off_native'):notify('off')
-            prepare('rt_off_native')
+            prepare(profile)
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
             try:

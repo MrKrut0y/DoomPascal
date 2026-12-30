@@ -12,11 +12,8 @@ namespace lab {
 constexpr VkShaderStageFlags ray=0x3f00;
 constexpr auto rt=VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR;
 constexpr auto as=VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-#ifdef NATIVE_OFF
-constexpr bool nativeLibrary=true;
-#else
+// The proxy supplies the pipeline library to the game only.
 constexpr bool nativeLibrary=false;
-#endif
 inline bool micromapExtension(const char* name){
     return strstr(name,"_opacity_micromap") || strstr(name,"_displacement_micromap");
 }
@@ -36,7 +33,7 @@ inline void features(void *p){
         SET(RAY_TRACING_PIPELINE_FEATURES_KHR,RayTracingPipelineFeaturesKHR,rayTracingPipeline);
         SET(ACCELERATION_STRUCTURE_FEATURES_KHR,AccelerationStructureFeaturesKHR,accelerationStructure);
 #undef SET
-#ifdef NATIVE_OFF
+#ifdef AMD_RASTER
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT:{
             auto &v=*(VkPhysicalDeviceOpacityMicromapFeaturesEXT*)s;
             v.micromap=v.micromapCaptureReplay=v.micromapHostCommands=VK_FALSE;

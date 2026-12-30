@@ -6,15 +6,15 @@
 #define PIPELINE_TEST 1
 #define MESH_CHECK 1
 #define AMD_RASTER 1
-#define NATIVE_OFF 1
 #include "../src/proxy.cpp"
 #include <cassert>
 #include <cstdlib>
 static uint32_t device;
+static const char* card;
 
 extern "C" {
 void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice, VkPhysicalDeviceProperties* p){
-    *p={};p->vendorID=0x1002;p->deviceID=device;
+    *p={};std::snprintf(p->deviceName,sizeof(p->deviceName),"%s",card);p->vendorID=0x1002;p->deviceID=device;
     p->deviceType=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;p->apiVersion=VK_API_VERSION_1_3;
 }
 VkResult VKAPI_CALL vkEnumerateDeviceExtensionProperties(VkPhysicalDevice,const char*,uint32_t* n,VkExtensionProperties* out){
@@ -28,7 +28,7 @@ VkResult VKAPI_CALL vkEnumerateDeviceExtensionProperties(VkPhysicalDevice,const 
 void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice,VkPhysicalDeviceFeatures2* f){
     auto v=static_cast<VkPhysicalDeviceVulkan12Features*>(f->pNext);
     assert(v->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
-    v->shaderFloat16=v->bufferDeviceAddress=VK_TRUE;
+    v->shaderFloat16=VK_FALSE;v->bufferDeviceAddress=VK_TRUE;
 }
 void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice,VkFormat,VkFormatProperties2* p){
     p->formatProperties.bufferFeatures=0x58;
@@ -57,15 +57,18 @@ PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice,const char* key){
 }
 }
 int main(int argc,char** argv){
-    assert(argc==2);
+    assert(argc==4);
+    card=argv[2];
+    bool expected=bool(std::atoi(argv[3]));
     device=std::strtoul(argv[1],nullptr,16);
     auto gpu=(VkPhysicalDevice)1;
+    assert(testGPU(gpu)==expected);
     VkFormatProperties2 fmt{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2};
     trace_vkGetPhysicalDeviceFormatProperties2(gpu,VK_FORMAT_R8_UNORM,&fmt);
     assert(fmt.formatProperties.bufferFeatures==0x58);
     trace_vkGetPhysicalDeviceFormatProperties2(gpu,VK_FORMAT_R16G16B16A16_UNORM,&fmt);
     if(launcher()){
-        assert(fmt.formatProperties.bufferFeatures==(device==0x67df ? 0x58u : 0x20000058u));
+        assert(fmt.formatProperties.bufferFeatures==(expected ? 0x20000058u : 0x58u));
         return 0;
     }
     assert(capture() && fmt.formatProperties.bufferFeatures==0x58);
@@ -73,13 +76,21 @@ int main(int argc,char** argv){
     assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS);
     assert(!has(list,count,"VK_NV_mesh_shader"));
     VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    v.shaderFloat16=VK_TRUE;
+    VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&v};
+    trace_vkGetPhysicalDeviceFeatures2(gpu,&query);
+    assert(v.shaderFloat16 && v.bufferDeviceAddress);
+    VkPhysicalDeviceShaderFloat16Int8Features alt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES};
+    alt.shaderFloat16=VK_TRUE;alt.shaderInt8=VK_TRUE;
+    VkDeviceCreateInfo altCI{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&alt};
+    lab::Device copy;assert(copy.prepare(altCI));
+    auto masked=static_cast<const VkPhysicalDeviceShaderFloat16Int8Features*>(altCI.pNext);
+    assert(!masked->shaderFloat16 && masked->shaderInt8 && alt.shaderFloat16);
     VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&v};
-    const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query"};
-    ci.enabledExtensionCount=2;ci.ppEnabledExtensionNames=names;
+    const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query","VK_KHR_pipeline_library"};
+    ci.enabledExtensionCount=3;ci.ppEnabledExtensionNames=names;
     VkDevice d{};
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
-    assert(v.shaderFloat16 && ci.enabledExtensionCount==2);
+    assert(v.shaderFloat16 && ci.enabledExtensionCount==3);
     const auto mode=rtstats::labMode();
     constexpr auto vrs="vkCmdSetFragmentShadingRateKHR";
     auto native=(PFN_vkVoidFunction)vkCreateDevice;
