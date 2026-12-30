@@ -28,10 +28,14 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
             with rtstats.session(queue,mode=mode) as stats:
                 subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
                 x=stats.lab()
+                vendor=x['vendor_test']
+                assert vendor['neutral_queries']==(2 if mode in (1,2) else 0)
+                assert len(vendor['hidden'])==(4 if mode in (1,3) else 0)
+                assert not vendor['requested_by_engine']
                 dispatch=x['dispatch']
-                assert dispatch['non_default_rate_calls']==int(mode in (1,2))
+                assert dispatch['non_default_rate_calls']==int(mode!=4)
                 assert len(dispatch['missing'])==7
-                assert len(dispatch['bridged'])==[7,1,6,0][mode-1]
+                assert len(dispatch['bridged'])==[7,7,7,0][mode-1]
                 assert dispatch['sync2_enabled'] and not dispatch['sync2_added']
                 assert not x['launcher_format91']['queries'] and x['startup_watch']['enabled']
                 assert x['device_id']==pci and x['serial']==(mode==4)

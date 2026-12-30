@@ -1,7 +1,53 @@
 #pragma once
+#include <psapi.h>
 // Only observe startup in the game. No exception is consumed or modified.
-// The callback never allocates, logs, queries modules or reads a fault address.
+// No allocation, logging, symbol resolution or reads at the fault address in the callback.
 namespace startup_watch {
+inline std::atomic<unsigned> next{};
+// Only keep offsets relative to known images. Never export stack contents,
+// absolute addresses, arbitrary module names or paths. Resolve before arming.
+struct Image {uintptr_t base=0; DWORD size=0;};
+inline Image images[6]{};
+inline std::atomic<bool> driverReady{false};
+inline void snapshotImages(unsigned first=0,unsigned end=3){
+    const wchar_t* names[]={nullptr,L"vulkan-1.dll",L"vulkan-1_real.dll",
+                            L"amdvlk64.dll",L"amdvlk64a.dll",L"amdxc64.dll"};
+    for(unsigned j=first;j<end;++j){
+        MODULEINFO info{};
+        auto mod=GetModuleHandleW(names[j]);
+        if(mod && K32GetModuleInformation(GetCurrentProcess(),mod,&info,sizeof(info)))
+            images[j]={reinterpret_cast<uintptr_t>(info.lpBaseOfDll),info.SizeOfImage};
+    }
+}
+inline void driverImages(){
+    static const bool ready=[]{
+        snapshotImages(3,6);
+        driverReady.store(true,std::memory_order_release);
+        return true;
+    }();
+    (void)ready;
+}
+// A null indirect CALL on x64 may leave its return PC on the current stack.
+// A tail jump may not, so this is a clue, not proof of a particular caller.
+inline unsigned returnHint(const CONTEXT* ctx,LONG64& offset) noexcept {
+    if(!ctx || ctx->Rip || (ctx->Rsp & 7))return 0;
+    ULONG_PTR low{},high{};
+    GetCurrentThreadStackLimits(&low,&high);
+    if(high<sizeof(uintptr_t) || ctx->Rsp<low || ctx->Rsp>high-sizeof(uintptr_t))return 0;
+    uintptr_t pc{};
+    SIZE_T copied{};
+    if(!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(ctx->Rsp),
+                          &pc,sizeof(pc),&copied) || copied!=sizeof(pc))return 0;
+    const unsigned count=driverReady.load(std::memory_order_acquire)?6:3;
+    for(unsigned j=0;j<count;++j){
+        auto image=images[j];
+        if(image.base && pc>=image.base && pc-image.base<image.size){
+            offset=LONG64(pc-image.base);
+            return j+1;
+        }
+    }
+    return 0;
+}
 inline std::atomic<volatile LONG64*> destination{nullptr};
 inline std::atomic<void*> registration{nullptr};
 inline LONG64 tick() noexcept {
@@ -28,6 +74,13 @@ inline LONG CALLBACK observe(EXCEPTION_POINTERS* info) noexcept {
             category=target==0?1:target<65536?2:3;
         }
         InterlockedExchange64(p+rtstats::avTarget,category);
+        InterlockedExchange64(p+rtstats::avAt,next.load(std::memory_order_relaxed));
+        LONG64 offset=0;
+        const auto savedError=GetLastError();
+        auto module=category==1?returnHint(info->ContextRecord,offset):0u;
+        SetLastError(savedError);
+        InterlockedExchange64(p+rtstats::avModule,module);
+        InterlockedExchange64(p+rtstats::avOffset,offset);
         InterlockedIncrement64(p+rtstats::avCount);
         InterlockedExchange64(p+rtstats::watchBusy,0);
     }
@@ -43,6 +96,7 @@ struct Monitor {
         if(!QueryPerformanceFrequency(&freq) || !freq.QuadPart)return;
         InterlockedExchange64(p+rtstats::watchFreq,freq.QuadPart);
         InterlockedExchange64(p+rtstats::watchStart,tick());
+        snapshotImages();
         destination.store(p,std::memory_order_release);
         auto h=AddVectoredExceptionHandler(1,observe);
         registration.store(h);

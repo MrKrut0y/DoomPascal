@@ -133,6 +133,28 @@ static bool testGPU(VkPhysicalDevice gpu){
     return info.eligible();
 #endif
 }
+#ifdef AMD_RASTER
+// Lab 5 only changes the game's view of the selected adapter. Eligibility,
+// the launcher and creation of the real device always use the original values.
+namespace rx_vendor {
+inline bool neutral(){auto m=rtstats::labMode();return m==1 || m==2;}
+inline bool filter(){auto m=rtstats::labMode();return m==1 || m==3;}
+inline LONG64 bit(const char* ext){
+    static constexpr const char* names[]={"VK_AMD_gcn_shader","VK_AMD_shader_explicit_vertex_parameter",
+        "VK_AMD_shader_trinary_minmax","VK_AMD_memory_overallocation_behavior"};
+    for(unsigned j=0;j<4;++j)if(!strcmp(ext,names[j]))return 1LL<<j;
+    return 0;
+}
+inline void observe(rtstats::LabWord word,LONG64 mask){
+    if(mask)if(auto p=rtstats::counters())InterlockedOr64(p+rtstats::labOffset+word,mask);
+}
+inline void properties(VkPhysicalDevice g,VkPhysicalDeviceProperties& p){
+    if(!capture() || !neutral() || p.vendorID!=0x1002 || !testGPU(g))return;
+    p.vendorID=0; // Unknown vendor, never another manufacturer's ID.
+    if(auto data=rtstats::counters())InterlockedIncrement64(data+rtstats::labOffset+rtstats::vendorReads);
+}
+}
+#endif
 static bool has(const VkExtensionProperties *items,uint32_t n,const char *name){
     for(uint32_t i=0;i<n;i++) if(!strcmp(items[i].extensionName,name)) return true;
     return false;
@@ -153,6 +175,18 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
         if(r==VK_INCOMPLETE) continue;
         if(r!=VK_SUCCESS) return r;
 #ifdef NATIVE_OFF
+        // Only filter optional extensions while enumerating, never strip
+        // explicit device requests or modify application-owned pNext nodes.
+        if(capture() && rx_vendor::filter()){
+            LONG64 hidden=0;
+            auto stop=std::remove_if(list.begin(),list.begin()+n,[&](const VkExtensionProperties& e){
+                auto bit=rx_vendor::bit(e.extensionName);
+                hidden|=bit;
+                return bit!=0;
+            });
+            n=uint32_t(stop-list.begin());
+            rx_vendor::observe(rtstats::hiddenAmd,hidden);
+        }
         // The RT Off device never enables micromaps. If the game sees the
         // extension it requires vkGetMicromapBuildSizesEXT at startup (#3).
         auto first=list.begin(),last=first+n;
@@ -406,9 +440,14 @@ VkResult trace_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice gpu,const c
     }else record("enum error=%d",r);
     return r;
 }
-void trace_vkGetPhysicalDeviceProperties(VkPhysicalDevice g,VkPhysicalDeviceProperties *p){vkGetPhysicalDeviceProperties(g,p);props(*p);}
+void trace_vkGetPhysicalDeviceProperties(VkPhysicalDevice g,VkPhysicalDeviceProperties *p){
+    vkGetPhysicalDeviceProperties(g,p);props(*p);
 #ifdef AMD_RASTER
-void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);if(testGPU(g))lab::features(p->pNext);props(p->properties);chain(p->pNext);}
+    rx_vendor::properties(g,*p);
+#endif
+}
+#ifdef AMD_RASTER
+void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);if(testGPU(g))lab::features(p->pNext);props(p->properties);chain(p->pNext);rx_vendor::properties(g,p->properties);}
 #else
 void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);props(p->properties);chain(p->pNext);}
 #endif
@@ -468,6 +507,12 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
     chain(ci->pNext);
     VkDeviceCreateInfo local=*ci;
 #ifdef AMD_RASTER
+    if(capture()){
+        LONG64 requested=0;
+        for(uint32_t k=0;k<ci->enabledExtensionCount;++k)
+            requested|=rx_vendor::bit(ci->ppEnabledExtensionNames[k]);
+        rx_vendor::observe(rtstats::requestedAmd,requested);
+    }
     lab::Device device;
     bool syncAdded=false;
     try{
@@ -561,6 +606,7 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g,&properties);
         startup_watch::begin();
+        startup_watch::driverImages();
         rx_dispatch::configure(*out,local,syncAdded);
         graphics_trace::configure(*out,properties);
 #endif

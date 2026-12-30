@@ -5,8 +5,8 @@
 // the log lock during a driver call. Stop at the first successful present.
 namespace startup_trace {
 inline std::atomic<bool> done{false};
-inline std::atomic<unsigned> next{};
-constexpr unsigned limit=32768;
+using startup_watch::next;
+constexpr unsigned limit=131072;
 inline std::atomic<unsigned> important{};
 constexpr unsigned reserve=16384;
 inline bool essential(const char* name){
@@ -63,12 +63,14 @@ extern "C" VKAPI_ATTR void VKAPI_CALL startup_##name signature { \
     startup_trace::Call dpCall(#name);target args;dpCall.finish(#name,VK_SUCCESS); \
 } static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
 #include "../build/startup.inc"
+#include "startup_frame.inc"
 #undef DP_START_VkResult
 #undef DP_START_void
 static PFN_vkVoidFunction startupRoute(const char* key){
 #define DP_START_VkResult(name,target,signature,args) if(!strcmp(key,#name))return (PFN_vkVoidFunction)startup_##name;
 #define DP_START_void DP_START_VkResult
 #include "../build/startup.inc"
+#include "startup_frame.inc"
 #undef DP_START_VkResult
 #undef DP_START_void
     return nullptr;

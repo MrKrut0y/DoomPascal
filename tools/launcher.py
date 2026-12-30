@@ -138,7 +138,7 @@ def choose_folder():
 
 
 def main():
-    parser=argparse.ArgumentParser(allow_abbrev=False,description='RX 5000 AMD Lab 4 | Windows x64 | RT Off')
+    parser=argparse.ArgumentParser(allow_abbrev=False,description='RX 5000 AMD Lab 5 | Windows x64 | RT Off')
     actions=parser.add_mutually_exclusive_group()
     for flag in ('diagnose','restore','check'):
         actions.add_argument('--'+flag,action='store_true')
@@ -149,7 +149,7 @@ def main():
     parser.add_argument('--mode',choices=(1,2,3,4),type=int)
     args=parser.parse_args()
     action='diagnose' if args.diagnose else 'restore' if args.restore else 'check' if args.check else 'play'
-    print('DoomPascal | RX 5000 AMD Lab 4 | 0.6.0 | RT Off',flush=True)
+    print('DoomPascal | RX 5000 AMD Lab 5 | 0.6.0 | RT Off',flush=True)
     if action in ('restore','diagnose') and (args.game_dir or args.direct or args.steam or args.xbox):
         parser.error('Choose a game only for play or --check.')
     options={}
@@ -172,8 +172,8 @@ def main():
                         method='Xbox' if isinstance(client,xbox.Package) else 'Steam' if client else text('Direct','Прямой запуск')
                         print(method+' | '+str(game))
                 if args.mode is None:
-                    print(text('1  Fixed rate + Vulkan 1.3 sync (Enter)\n2  Fixed rate only\n3  Vulkan 1.3 sync only\n4  Serial control (no fixes)\n5  Choose game folder\n0  Exit',
-                               '1  Фиксированная частота затенения + синхронизация Vulkan 1.3 (Enter)\n2  Только фиксированная частота затенения\n3  Только синхронизация Vulkan 1.3\n4  Контрольный запуск по очереди без исправлений\n5  Выбрать папку игры\n0  Выход'))
+                    print(text('1  Generic vendor + filter AMD extensions (Enter)\n2  Generic vendor only\n3  Filter AMD extensions only\n4  Serial control\n5  Choose game folder\n0  Exit',
+                               '1  Нейтральный ID производителя и фильтр расширений AMD (Enter)\n2  Только нейтральный ID производителя\n3  Только фильтр расширений AMD\n4  Контрольный запуск с последовательной сборкой\n5  Выбрать папку игры\n0  Выход'))
                     try:key=input('> ').strip() or '1'
                     except (EOFError,KeyboardInterrupt):return 0
                     if key=='0':return 0
@@ -190,7 +190,7 @@ def main():
                     if not folder:continue
                     options['selection']=folder
                 options['lab_mode']=number
-                print('AMD Lab 4 | #'+str(number)+' | '+'FP16'+' | '+
+                print('AMD Lab 5 | #'+str(number)+' | '+'FP16'+' | '+
                       (text('parallel','параллельно') if number<4 else text('serial','по очереди')))
                 break
             print(text('Leave this window open until the original files are restored.',

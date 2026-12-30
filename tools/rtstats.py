@@ -20,7 +20,10 @@ LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
 COMMANDS=('vkCmdSetFragmentShadingRateKHR','vkCmdPipelineBarrier2KHR','vkCmdSetEvent2KHR',
           'vkCmdResetEvent2KHR','vkCmdWaitEvents2KHR','vkCmdWriteTimestamp2KHR','vkQueueSubmit2KHR')
-LAB=struct.Struct('<36Q')
+LAB=struct.Struct('<42Q')
+AMD_EXTENSIONS=('VK_AMD_gcn_shader','VK_AMD_shader_explicit_vertex_parameter',
+                'VK_AMD_shader_trinary_minmax','VK_AMD_memory_overallocation_behavior')
+MODULES=('game','proxy','system_loader','amdvlk64','amdvlk64a','amdxc64')
 LAB_OFFSET=LOG_OFFSET+LOG_ID.size
 class Session:
     def __init__(self, view):
@@ -29,7 +32,8 @@ class Session:
     def lab(self):
         (mode,launcher,game,flags,pci,serial,half,pairs,eligible,applied,fail,entered,returned,failed,
          before,after,seen,enabled,freq,start,end,busy,count,first,last,tid,kind,
-         target,sync,added,missing,bridged,called,fixed,nondefault,sync_calls)=LAB.unpack_from(self.view,LAB_OFFSET)
+         target,sync,added,missing,bridged,called,fixed,nondefault,sync_calls,
+         neutral,hidden,requested,cutoff,module,offset)=LAB.unpack_from(self.view,LAB_OFFSET)
         def micros(t):
             return (t-start)*1000000//freq if freq and start and t>=start else None
         watch=dict(enabled=bool(enabled),origin='game_vulkan_startup',end_us=micros(end),
@@ -38,9 +42,16 @@ class Session:
             watch.update(first_us=micros(first),last_us=micros(last),last_thread=tid,
                          last_access={0:'read',1:'write',8:'execute'}.get(kind,'unknown'))
             if kind==8:watch['execute_target']={1:'null',2:'low',3:'other'}.get(target,'unknown')
+            watch['trace_cutoff']=cutoff
+            if kind==8 and target==1 and 1<=module<=len(MODULES) and offset<2**32:
+                watch['return_hint']=dict(image=MODULES[module-1],rva=hex(offset))
+        vendor=dict(neutral_requested=mode in (1,2),neutral_queries=neutral,
+                    filter_requested=mode in (1,3),
+                    hidden=[n for j,n in enumerate(AMD_EXTENSIONS) if hidden&(1<<j)],
+                    requested_by_engine=[n for j,n in enumerate(AMD_EXTENSIONS) if requested&(1<<j)])
         def names_for(mask):
             return [name for i,name in enumerate(COMMANDS) if mask&(1<<i)]
-        dispatch=dict(fixed_rate_requested=mode in (1,2),sync2_requested=mode in (1,3),
+        dispatch=dict(fixed_rate_requested=mode!=4,sync2_requested=mode!=4,
                       sync2_enabled=bool(sync),sync2_added=bool(added),
                       missing=names_for(missing),bridged=names_for(bridged),called=names_for(called),
                       fixed_rate_calls=fixed,non_default_rate_calls=nondefault,sync2_calls=sync_calls)
@@ -48,7 +59,7 @@ class Session:
                  reported=f'{after:08x}' if seen else None,adjusted=bool(seen and before!=after))
         names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
         return dict(mode=mode,precision='FP16',launcher_format91=fmt,startup_watch=watch,
-                    dispatch=dispatch,target=dict(requested='control',
+                    vendor_test=vendor,dispatch=dispatch,target=dict(requested='control',
                                 pair_seen=pairs,eligible=eligible,applied=applied,fragment_failures=fail,
                                 entered=entered,returned=returned,nonzero=failed),
                     requested_serial=mode==4,launcher_proxy_seen=bool(launcher),game_proxy_seen=bool(game),

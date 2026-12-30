@@ -91,6 +91,36 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     assert(vkEndCommandBuffer(cmdBuffer)==VK_SUCCESS);
     vkDestroyCommandPool(d,pool,nullptr);
     """)
+    code=code.replace("p.vendorID!=0x1002 &&", "p.vendorID!=0 && p.vendorID!=0x1002 &&")
+    code=code.replace("    assert(gpu);", """
+    assert(gpu);
+    LOAD(vkEnumerateDeviceExtensionProperties);
+    uint32_t num=0;
+    assert(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&num,nullptr)==VK_SUCCESS && num<1024);
+    VkExtensionProperties entries[1024]{};
+    assert(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&num,entries)==VK_SUCCESS);
+    bool swap=false;
+    unsigned amd=0;
+    for(uint32_t j=0;j<num;++j){
+        auto name=entries[j].extensionName;
+        if(!strcmp(name,"VK_KHR_swapchain"))swap=true;
+        if(!strcmp(name,"VK_AMD_gcn_shader") || !strcmp(name,"VK_AMD_memory_overallocation_behavior") ||
+           !strcmp(name,"VK_AMD_shader_explicit_vertex_parameter") || !strcmp(name,"VK_AMD_shader_trinary_minmax"))++amd;
+    }
+    assert(swap);
+    printf("AMD optional extensions %u\\n",amd);
+    """)
+    code=code.replace('    LOAD(vkGetDeviceQueue);', """
+    LOAD(vkCreateFence);LOAD(vkDestroyFence);LOAD(vkGetFenceStatus);
+    VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    fc.flags=VK_FENCE_CREATE_SIGNALED_BIT;
+    VkFence fence{};
+    assert(vkCreateFence(d,&fc,nullptr,&fence)==VK_SUCCESS);
+    assert(vkGetFenceStatus(d,fence)==VK_SUCCESS);
+    auto reset=reinterpret_cast<PFN_vkResetFences>(vkGetDeviceProcAddr(d,"vkResetFences"));
+    assert(reset && reset(d,1,&fence)==VK_SUCCESS && vkGetFenceStatus(d,fence)==VK_NOT_READY);
+    vkDestroyFence(d,fence,nullptr);
+    LOAD(vkGetDeviceQueue);""")
     f=base/'probe.cpp'
     f.write_text(code)
     subprocess.run(['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include',f,'-o',game/p.installations.EXE],check=True)
@@ -120,10 +150,15 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 report=json.loads(p.REPORT_PATH.read_bytes())
                 print('REPORT',report['experiment'],report['processed'],report['direct_exit'],flush=True)
                 x=report['experiment']
+                assert bool(x['vendor_test']['neutral_queries'])==(mode in (1,2))
+                assert x['vendor_test']['filter_requested']==(mode in (1,3))
+                calls=report['vulkan_startup']['calls']
+                assert calls['vkGetFenceStatus']==2 and calls['vkResetFences']==1
+                assert bool(x['vendor_test']['hidden'])==(mode in (1,3))
                 dispatch=x['dispatch']
-                assert dispatch['fixed_rate_calls']==int(mode in (1,2)) and not dispatch['non_default_rate_calls']
-                assert dispatch['sync2_calls']==(2 if mode in (1,3) else 0)
-                assert dispatch['sync2_enabled']==dispatch['sync2_added']==(mode in (1,3))
+                assert dispatch['fixed_rate_calls']==int(mode!=4) and not dispatch['non_default_rate_calls']
+                assert dispatch['sync2_calls']==(2 if mode!=4 else 0)
+                assert dispatch['sync2_enabled']==dispatch['sync2_added']==(mode!=4)
                 assert dispatch['called']==dispatch['bridged'] and len(dispatch['missing'])==3
                 g=report['graphics_pipelines']
                 assert report['direct_exit']=='0x00000000' and report['profile']['attached']==1

@@ -19,16 +19,29 @@ void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice, VkPhysicalDevice
 }
 VkResult VKAPI_CALL vkEnumerateDeviceExtensionProperties(VkPhysicalDevice,const char*,uint32_t* n,VkExtensionProperties* out){
     if(out){
-        assert(*n>=2);
+        if(*n<6){
+            assert(*n==1);
+            strcpy(out[0].extensionName,"VK_KHR_pipeline_library");
+            return VK_INCOMPLETE;
+        }
         strcpy(out[0].extensionName,"VK_KHR_pipeline_library");
         strcpy(out[1].extensionName,"VK_KHR_swapchain");
     }
-    *n=2;return VK_SUCCESS;
+    if(out){
+        strcpy(out[2].extensionName,"VK_AMD_gcn_shader");
+        strcpy(out[3].extensionName,"VK_AMD_memory_overallocation_behavior");
+        strcpy(out[4].extensionName,"VK_AMD_shader_explicit_vertex_parameter");
+        strcpy(out[5].extensionName,"VK_AMD_shader_trinary_minmax");
+    }
+    *n=6;return VK_SUCCESS;
 }
 void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice,VkPhysicalDeviceFeatures2* f){
     auto v=static_cast<VkPhysicalDeviceVulkan12Features*>(f->pNext);
     assert(v->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
     v->shaderFloat16=v->bufferDeviceAddress=VK_TRUE;
+}
+void VKAPI_CALL vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2* p){
+    vkGetPhysicalDeviceProperties(g,&p->properties);
 }
 void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice,VkFormat,VkFormatProperties2* p){
     p->formatProperties.bufferFeatures=0x58;
@@ -60,6 +73,28 @@ int main(int argc,char** argv){
     assert(argc==2);
     device=std::strtoul(argv[1],nullptr,16);
     auto gpu=(VkPhysicalDevice)1;
+    const auto mode=rtstats::labMode();
+    const bool neutral=capture() && (mode==1 || mode==2) && device!=0x67df;
+    const bool filter=capture() && (mode==1 || mode==3) && device!=0x67df;
+    VkPhysicalDeviceProperties p{};
+    VkPhysicalDeviceProperties2 q{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+    trace_vkGetPhysicalDeviceProperties(gpu,&p);
+    trace_vkGetPhysicalDeviceProperties2(gpu,&q);
+    assert(p.vendorID==(neutral?0u:0x1002u) && q.properties.vendorID==p.vendorID);
+    assert(q.properties.deviceID==device && p.deviceID==device);
+    assert(testGPU(gpu)==(device!=0x67df));
+    VkExtensionProperties list[16]{};
+    uint32_t count=0;
+    assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,nullptr)==VK_SUCCESS);
+    auto full=count;
+    assert(count<=16);
+    count=1;
+    assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_INCOMPLETE && count==1);
+    count=16;
+    assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS && count==full);
+    assert(has(list,count,"VK_KHR_swapchain") && has(list,count,"VK_KHR_pipeline_library"));
+    assert(has(list,count,"VK_AMD_gcn_shader")!=filter);
+    assert(has(list,count,"VK_AMD_memory_overallocation_behavior")!=filter);
     VkFormatProperties2 fmt{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2};
     trace_vkGetPhysicalDeviceFormatProperties2(gpu,VK_FORMAT_R8_UNORM,&fmt);
     assert(fmt.formatProperties.bufferFeatures==0x58);
@@ -69,7 +104,6 @@ int main(int argc,char** argv){
         return 0;
     }
     assert(capture() && fmt.formatProperties.bufferFeatures==0x58);
-    VkExtensionProperties list[12]{};uint32_t count=12;
     assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS);
     assert(!has(list,count,"VK_NV_mesh_shader"));
     VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
@@ -80,7 +114,7 @@ int main(int argc,char** argv){
     VkDevice d{};
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
     assert(v.shaderFloat16 && ci.enabledExtensionCount==2);
-    const auto mode=rtstats::labMode();
+
     constexpr auto vrs="vkCmdSetFragmentShadingRateKHR";
     auto native=(PFN_vkVoidFunction)vkCreateDevice;
     assert(rx_dispatch::resolve(d,vrs,native)==native);
@@ -88,7 +122,7 @@ int main(int argc,char** argv){
     assert(!rx_dispatch::resolve(d,"vkCmdPipelineBarrier2KHR",nullptr)); // sync2 off
     assert(!rx_dispatch::resolve(d,"vkNotACommand",nullptr));
     auto rate=(PFN_vkCmdSetFragmentShadingRateKHR)trace_vkGetDeviceProcAddr(d,vrs);
-    assert(bool(rate)==(mode==1 || mode==2));
+    assert(bool(rate)==(mode!=4));
     if(rate){
         VkExtent2D size{2,2};VkFragmentShadingRateCombinerOpKHR ops[2]{};
         rate({},&size,ops);
@@ -103,7 +137,7 @@ int main(int argc,char** argv){
     for(auto name:{"vkCmdPipelineBarrier2KHR","vkCmdSetEvent2KHR","vkCmdResetEvent2KHR",
                    "vkCmdWaitEvents2KHR","vkCmdWriteTimestamp2KHR","vkQueueSubmit2KHR"}){
         assert(rx_dispatch::resolve(d,name,native)==native);
-        assert(bool(trace_vkGetDeviceProcAddr(d,name))==(mode==1 || mode==3));
+        assert(bool(trace_vkGetDeviceProcAddr(d,name))==(mode!=4));
     }
     rx_dispatch::release(d);
     assert(!rx_dispatch::resolve(d,"vkCmdSetEvent2KHR",nullptr));

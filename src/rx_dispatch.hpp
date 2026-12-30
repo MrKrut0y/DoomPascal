@@ -11,8 +11,8 @@ inline void flag(rtstats::LabWord field,LONG64 bits){
 inline void increment(rtstats::LabWord field){
     if(auto p=rtstats::counters())InterlockedIncrement64(p+rtstats::labOffset+field);
 }
-inline bool wantsSync(){auto m=rtstats::labMode();return m==1 || m==3;}
-inline bool wantsFixed(){auto m=rtstats::labMode();return m==1 || m==2;}
+inline bool wantsSync(){return rtstats::labMode()!=4;}
+inline bool wantsFixed(){return rtstats::labMode()!=4;}
 
 // Work on lab::Device's private copy. Do not add nodes or turn on
 // synchronization2 unless the card supports it and the game uses Vulkan 1.3.

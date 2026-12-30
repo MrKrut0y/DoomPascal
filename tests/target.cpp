@@ -42,7 +42,18 @@ int main(){
     Sleep(2);
     event.ExceptionInformation[0]=8;
     event.ExceptionInformation[1]=0;
+    CONTEXT ctx{};
+    info.ContextRecord=&ctx;
+    LONG64 disp=0;
+    ctx.Rsp=8;
+    assert(!startup_watch::returnHint(&ctx,disp));
+    uintptr_t slot=reinterpret_cast<uintptr_t>(&main);
+    ctx.Rsp=reinterpret_cast<uintptr_t>(&slot);
+    assert(startup_watch::returnHint(&ctx,disp)==1 && disp>0);
+    SetLastError(123);
+    startup_watch::next=70001;
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
+    assert(GetLastError()==123);
     startup_watch::finish();
     assert(startup_watch::observe(&info)==EXCEPTION_CONTINUE_SEARCH);
     static_assert(role(0xb05bc80f,76532)==vertex && role(0x4633a8cd,210108)==fragment);
