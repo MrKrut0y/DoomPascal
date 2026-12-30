@@ -6,7 +6,7 @@
 
 **DoomPascal 0.6.1** is an experimental Vulkan mod for NVIDIA GeForce, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
 
-I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6gb)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4gb)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), and [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100).
+I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Radeon RX 6300 OEM (2 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/25), and [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
 A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135) on a GPU with **less than 8 GB of VRAM**.
 
