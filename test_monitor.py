@@ -57,7 +57,7 @@ def test_live():
 
 def test_menu():
     selection=(None,Path('X:/Example/DOOM'))
-    for args,keys in [([],['2']),(['--game-dir','X:/Example/DOOM'],[]),(['--direct'],[]),(['--steam'],[]),(['--xbox'],[])]:
+    for args,keys in [([],['3','1']),(['--game-dir','X:/Example/DOOM'],[]),(['--direct'],[]),(['--steam'],[]),(['--xbox'],[])]:
         with patch.object(sys,'argv',['freeze']+args),patch('builtins.input',side_effect=keys), \
              patch.object(sys.stdout,'isatty',return_value=False),patch.object(pascal,'locate',return_value=(None,None)), \
              patch.object(launcher,'choose_folder',return_value=selection),patch.object(installations,'selection',return_value=selection), \
@@ -67,6 +67,10 @@ def test_menu():
             assert a['off'] and a['no_intro'] and a['confirm'] is launcher.confirm_build
             if len(args)==1:assert a['mode']==args[0][2:]
             else:assert a['selection']==selection
+    with patch.object(sys,'argv',['freeze']),patch('builtins.input',return_value='2'), \
+         patch.object(sys.stdout,'isatty',return_value=False),patch.object(pascal,'locate',return_value=selection), \
+         patch.object(pascal,'run',return_value='restored') as play:
+        assert launcher.main()==0 and not play.call_args.kwargs['off']
     print('PASS manual folder, direct, Steam, Xbox and confirmation')
 test_history()
 test_live()

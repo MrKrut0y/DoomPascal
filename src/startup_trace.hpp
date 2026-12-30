@@ -5,6 +5,7 @@
 // Windows RT Off. Never dereference app parameters, modify a result or hold
 // the log lock during a driver call. Stop at the first successful present.
 namespace startup_trace {
+#ifdef AMD_RASTER
 inline std::atomic<bool> done{false};
 inline std::atomic<unsigned> next{};
 constexpr unsigned limit=16384;
@@ -48,6 +49,19 @@ struct Call {
             done=true;
     }
 };
+#define DP_CALL_LIST "../build/startup.inc"
+#else
+// Standard profiles only sample counters. Keep their own rendering hooks.
+struct Call {
+    explicit Call(const char*) {}
+    void finish(const char*,VkResult) {}
+};
+#ifdef DP_NATIVE
+#define DP_CALL_LIST "../build/native_calls.inc"
+#else
+#define DP_CALL_LIST "../build/pascal_calls.inc"
+#endif
+#endif
 }
 
 // Wrappers are used for both the .def exports and GIPA/GDPA. The target
@@ -62,13 +76,13 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL startup_##name signature { \
 extern "C" VKAPI_ATTR void VKAPI_CALL startup_##name signature { \
     freeze::Call live(freeze::Api::name); startup_trace::Call dpCall(#name);target args;live.finish(VK_SUCCESS);dpCall.finish(#name,VK_SUCCESS); \
 } static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
-#include "../build/startup.inc"
+#include DP_CALL_LIST
 #undef DP_START_VkResult
 #undef DP_START_void
 static PFN_vkVoidFunction startupRoute(const char* key){
 #define DP_START_VkResult(name,target,signature,args) if(!strcmp(key,#name))return (PFN_vkVoidFunction)startup_##name;
 #define DP_START_void DP_START_VkResult
-#include "../build/startup.inc"
+#include DP_CALL_LIST
 #undef DP_START_VkResult
 #undef DP_START_void
     return nullptr;

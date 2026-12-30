@@ -28,8 +28,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert initial==files() and not p.STATE.exists()
         assert p.run('play',confirm=lambda *_:True,**opts)=='restored'
         assert initial==files() and not p.STATE.exists()
-        report=json.loads(next((p.HOME/'evidence').glob('Freeze-Lab-2-*.txt')).read_text())
+        report=json.loads(next((p.HOME/'evidence').glob('Freeze-Lab-3-*.txt')).read_text())
         print(report['attached'],report['memory_max'])
+        assert report['profile'] in ('rt_off','rt_off_native') and report['requested']=='rt_off'
+        assert report['totals']['vkDestroyPipeline'][0]==16
+        assert report['totals']['vkDestroyRenderPass'][0]==1
+        assert report['totals']['vkDestroyPipelineLayout'][0]==1
+        assert any('cpu_ms' in row['activity'] for row in report['tail'])
         assert report['finished'] and report['attached'] and report['memory_max']['game_ram']>0 and any(row['memory'].get('gpu_capacity',0)>0 for row in report['tail'])
-        print('PASS: Direct check, decline, run, Vulkan, memory and clean restore')
+        opts['off']=False
+        assert p.run('play',confirm=lambda *_:True,**opts)=='restored'
+        auto=json.loads(next((p.HOME/'evidence').glob('Freeze-Lab-3-auto-*.txt')).read_text())
+        assert auto['requested']=='auto' and auto['profile']==report['profile']
+        assert auto['totals']['vkDestroyPipeline'][0]==16
+        assert auto['monitor_errors']==report['monitor_errors']==0
+        assert initial==files() and not p.STATE.exists()
+        print('PASS: Direct check, decline, RT Off, automatic profile, Vulkan, memory and clean restore')
     finally:os.chdir(root)

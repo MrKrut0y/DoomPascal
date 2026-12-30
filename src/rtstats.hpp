@@ -12,7 +12,7 @@ enum Counter { attached, present, errors, trace, points, indirect, blas, blasUpd
                gpuGraphicsCalls, gpuComputeCalls, gpuTraceCalls, gpuTlasCalls, gpuBlasCalls, gpuMixedCalls, gpuComputeEligible, count };
 constexpr unsigned shaderRows=1024,shaderWords=4;
 // Append PID and log creation tick after the existing profiling region.
-constexpr unsigned logWords=2, labWords=903;
+constexpr unsigned logWords=2, labWords=904;
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
 struct View {
     volatile LONG64* data=nullptr;

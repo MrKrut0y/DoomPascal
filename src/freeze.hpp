@@ -4,14 +4,18 @@ namespace freeze {
 enum class Api {
 #define DP_START_VkResult(name,target,signature,args) name,
 #define DP_START_void DP_START_VkResult
+#ifdef DP_NATIVE
+#include "../build/native_calls.inc"
+#else
 #include "../build/startup.inc"
+#endif
 #undef DP_START_VkResult
 #undef DP_START_void
 vkQueueSubmit2KHR, count
 };
 constexpr int slots=256, max_api=80, stride=8;
 static_assert(int(Api::count)<=max_api);
-static_assert(slots+max_api*stride+1+6==rtstats::labWords);
+static_assert(slots+max_api*stride+1+6+1==rtstats::labWords);
 struct Call {
     volatile LONG64 *slot=nullptr,*row=nullptr;
     ULONGLONG started=0;
@@ -21,6 +25,8 @@ struct Call {
         auto base=data+rtstats::count+4+rtstats::shaderRows*rtstats::shaderWords+rtstats::logWords;
         row=base+slots+int(api)*stride;
         const auto tid=GetCurrentThreadId();
+        if(api==Api::vkQueuePresentKHR)
+            InterlockedExchange64(base+rtstats::labWords-1,tid);
         started=GetTickCount64();
         const LONG64 value=LONG64((ULONGLONG(tid)<<32)|((started&0xffffff)<<8)|(int(api)+1));
         for(unsigned i=0;i<slots;i++){

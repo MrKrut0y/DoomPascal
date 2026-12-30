@@ -8,8 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION='0.6.0'
-REPORT='gpu-check-freeze2.txt'
+VERSION='0.6.1'
+REPORT='gpu-check-freeze3.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
@@ -127,7 +127,7 @@ def probe_output(raw,lines):
         elif re.fullmatch(r'probe_gpu=\d{1,2}',line):
             gpu=line
         elif line.startswith(('GPU ','loader_api=','RT_pipeline=','status=','rt_off_available=',
-                              'rx5000_fp16=','device_error=','gpu_count=','win32_error=',
+                              'rx5000_fp16=','fragment_shading_rate_ext=','device_error=','gpu_count=','win32_error=',
                               'instance_error=','vk_result=')):
             lines.append(line[:512])
             result=re.search(r'(?:instance_error|vk_result|VkResult)=(-?\d{1,11})$',line)
@@ -156,7 +156,15 @@ def run_probe(root,lines):
         if code!=20:raise RuntimeError(f'Vulkan check failed: {stage} ({reason}).')
     return code
 
-def check(root,home,off=False):
+def nvidia_version(card):
+    # Decode only the selected adapter and verify both fields emitted by vkcheck.
+    m=re.search(r'\| PCI 10de:[a-fA-F0-9]{4} \| Vulkan \d+\.\d+\.\d+ \| driver (\d{1,10}) \((\d{3})\.(\d{2})\)$',card)
+    if not m:return None
+    raw,major,minor=map(int,m.groups())
+    if major<100 or (raw>>22,(raw>>14)&255)!=(major,minor):return None
+    return 100*major+minor
+
+def check(root,home,off=False,*,details=None):
     lines=['DoomPascal '+VERSION,'avx2='+avx2()]
     report=home/'evidence'/REPORT
     ok=False
@@ -191,6 +199,10 @@ def check(root,home,off=False):
             if not available:raise RuntimeError('RT Off requires a compatible GPU with Vulkan 1.3.')
             profile='rt_off_native' if profile=='native_rt' else 'rt_off'
         lines.append('profile='+profile)
+        driver=nvidia_version(card)
+        if driver is not None:
+            if details is not None:details['nvidia_version']=driver
+            lines.append('selected_nvidia_driver='+str(driver))
         stage='loader_exports'
         exports=exports_ok(root,system/'vulkan-1.dll',profile)
         lines.append('loader_exports='+('pass' if exports else 'incomplete'))

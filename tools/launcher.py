@@ -1,4 +1,4 @@
-"""DoomPascal 0.6.0 console launcher for Windows."""
+"""DoomPascal 0.6.1 console launcher for Windows."""
 import argparse
 import ctypes
 import os
@@ -36,7 +36,7 @@ MESSAGES = {
 
 ERRORS = {
     xbox.MISSING: 'Не найдена соответствующая установка Xbox / Microsoft Store. Войдите в приложение Xbox и проверьте установку DOOM.',
-    xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 4) или проверьте установку в Xbox.',
+    xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 3) или проверьте установку в Xbox.',
     xbox.CHANGED: 'Пакет Xbox изменился во время подготовки. Перезапустите DoomPascal.',
     xbox.AMBIGUOUS: 'Не удалось однозначно определить приложение DOOM в пакете Xbox.',
     xbox.ID_ERROR: 'Windows не удалось прочитать сведения о зарегистрированном пакете DOOM.',
@@ -137,7 +137,7 @@ def choose_folder():
 
 
 def main():
-    parser=argparse.ArgumentParser(allow_abbrev=False,description='Freeze Lab 2 | Windows x64 | RT Off')
+    parser=argparse.ArgumentParser(allow_abbrev=False,description='Freeze Lab 3 | Windows x64')
     actions=parser.add_mutually_exclusive_group()
     for flag in ('diagnose','restore','check'):
         actions.add_argument('--'+flag,action='store_true')
@@ -145,9 +145,11 @@ def main():
     for flag in ('steam','direct','xbox'):
         source.add_argument('--'+flag,action='store_true')
     source.add_argument('--game-dir',type=Path)
+    parser.add_argument('--standard',action='store_true',help='Use the standard automatic profile instead of RT Off')
     args=parser.parse_args()
+    off=not args.standard
     action='diagnose' if args.diagnose else 'restore' if args.restore else 'check' if args.check else 'play'
-    print('DoomPascal | Freeze Lab 2 | 0.6.0 | RT Off',flush=True)
+    print('DoomPascal | Freeze Lab 3 | 0.6.1',flush=True)
     if action in ('restore','diagnose') and (args.game_dir or args.direct or args.steam or args.xbox):
         parser.error('Choose a game only for play or --check.')
     options={}
@@ -156,7 +158,7 @@ def main():
             options['selection']=installations.selection(args.game_dir.absolute())
         elif args.direct or args.steam or args.xbox:
             options['mode']='direct' if args.direct else 'xbox' if args.xbox else 'steam'
-        elif action=='play':
+        elif action=='play' and not args.standard:
             try:
                 client,game=pascal.locate()
             except (RuntimeError,OSError) as e:
@@ -166,23 +168,26 @@ def main():
                 method='Xbox' if isinstance(client,xbox.Package) else 'Steam' if client else text('Direct','Прямой запуск')
                 print(method+' | '+str(game))
             while True:
-                print(text('1  Start (Enter)\n2  Choose game folder\n0  Exit',
-                           '1  Запустить (Enter)\n2  Выбрать папку игры\n0  Выход'))
+                print(text('1  RT Off (Enter)\n2  Standard (automatic profile)\n3  Choose game folder\n0  Exit',
+                           '1  RT Off (Enter)\n2  Стандартный запуск (автопрофиль)\n3  Выбрать папку игры\n0  Выход'))
                 try:key=input('> ').strip() or '1'
                 except (EOFError,KeyboardInterrupt):return 0
                 if key=='0':return 0
-                if key not in ('1','2'):continue
-                if key=='2' or not game:
+                if key not in ('1','2','3'):continue
+                if key=='3' or not game:
                     selection=choose_folder()
                     if selection is None:continue
                     client,game=selection
+                    print(game)
+                    if key=='3':continue
+                off=key=='1'
                 options['selection']=(client,game)
                 break
         if action=='play':
             print(text('Leave this window open until the original files are restored.',
                        'Оставьте консоль открытой до восстановления файлов игры.'),flush=True)
             options['confirm']=confirm_build
-        report(pascal.run(action,report,no_intro=True,off=True,**options))
+        report(pascal.run(action,report,no_intro=True,off=off,**options))
     except (Exception, KeyboardInterrupt) as exc:
         reason = str(exc) or text('Interrupted', 'Выполнение прервано')
         message = ERRORS.get(reason, reason) if RU else reason

@@ -15,6 +15,8 @@ static VkResult VKAPI_CALL fake(VkQueue,uint32_t,const VkSubmitInfo2*,VkFence){r
 int main(){
     using namespace freeze;
     assert(rtstats::counters());
+    auto pos=rtstats::counters()+rtstats::count+4+rtstats::shaderRows*rtstats::shaderWords;
+    InterlockedExchange64(pos,GetCurrentProcessId());
     for(unsigned i=0;i<20000;i++){
         Call c(Api::vkQueuePresentKHR);
         rtstats::add(rtstats::present);
@@ -31,6 +33,19 @@ int main(){
     });
     for(auto& t:threads)t.join();
     Call hang(Api::vkAcquireNextImageKHR);
-    Sleep(22000);
+    // The second thread waits for the owner. No game data or elevated access.
+    HANDLE lock=CreateMutexW(nullptr,TRUE,nullptr);
+    assert(lock);
+    std::thread waiter([&]{
+        if(WaitForSingleObject(lock,24000)==WAIT_OBJECT_0)ReleaseMutex(lock);
+    });
+    for(int i=0;i<22;i++){
+        auto start=GetTickCount64();
+        while(GetTickCount64()-start<40)SwitchToThread();
+        Sleep(960);
+    }
+    ReleaseMutex(lock);
+    waiter.join();
+    CloseHandle(lock);
     hang.finish(VK_SUCCESS);
 }

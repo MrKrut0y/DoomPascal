@@ -18,6 +18,8 @@ static bool capture(){
 }
 #define DOOM_COUNTERS_ONLY
 #include "rtstats.hpp"
+#include "lab_memory.hpp"
+#define DP_NATIVE
 
 // At most one matched VkDevice. Other devices and the launcher pass through.
 static std::atomic<VkDevice> selected{};
@@ -27,6 +29,9 @@ VKAPI_ATTR VkResult VKAPI_CALL trace_vkCreateDevice(VkPhysicalDevice gpu,const V
     auto r=vkCreateDevice(gpu,info,alloc,out);
     if(r==VK_SUCCESS && capture() && rtstats::counters()){
         auto c=compat::inspect(gpu,vkGetPhysicalDeviceProperties,vkEnumerateDeviceExtensionProperties,vkGetPhysicalDeviceFeatures2);
+        auto pos=rtstats::counters()+rtstats::count+4+rtstats::shaderRows*rtstats::shaderWords;
+        InterlockedExchange64(pos,GetCurrentProcessId());
+        lab_memory::start(gpu,c.props);
         if(c.native()){
             VkDevice empty{};
             selected.compare_exchange_strong(empty,*out);
@@ -66,14 +71,19 @@ VKAPI_ATTR VkResult VKAPI_CALL trace_vkCreateShaderModule(VkDevice device,const 
 }
 VKAPI_ATTR VkResult VKAPI_CALL trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR* i){
     auto r=vkQueuePresentKHR(q,i);
+    lab_memory::sample();
     rtstats::add(rtstats::present);
     if(r!=VK_SUCCESS && r!=VK_SUBOPTIMAL_KHR)rtstats::add(rtstats::errors);
     return r;
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL trace_vkGetInstanceProcAddr(VkInstance,const char*);
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL trace_vkGetDeviceProcAddr(VkDevice,const char*);
+}
+#include "startup_trace.hpp"
+extern "C" {
 static PFN_vkVoidFunction redirect(const char* name,PFN_vkVoidFunction real){
     if(!real || !capture())return real;
+    if(auto fn=startupRoute(name))return fn;
 #define WRAP(f) if(!strcmp(name,#f))return reinterpret_cast<PFN_vkVoidFunction>(trace_##f)
     WRAP(vkGetInstanceProcAddr);WRAP(vkGetDeviceProcAddr);WRAP(vkCreateDevice);
     WRAP(vkDestroyDevice);WRAP(vkCreateShaderModule);WRAP(vkQueuePresentKHR);
@@ -81,9 +91,9 @@ static PFN_vkVoidFunction redirect(const char* name,PFN_vkVoidFunction real){
     return real;
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL trace_vkGetInstanceProcAddr(VkInstance i,const char* n){
-    return redirect(n,vkGetInstanceProcAddr(i,n));
+    return redirect(n,freeze::Alias<false>::route(n,vkGetInstanceProcAddr(i,n)));
 }
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL trace_vkGetDeviceProcAddr(VkDevice d,const char* n){
-    return redirect(n,vkGetDeviceProcAddr(d,n));
+    return redirect(n,freeze::Alias<true>::route(n,vkGetDeviceProcAddr(d,n)));
 }
 }

@@ -4,7 +4,7 @@ from collections import deque
 from pathlib import Path
 import ctypes, os, sys, json, time, struct, threading
 from freeze_apis import NAMES
-import rtstats, freeze_system
+import rtstats, freeze_system, freeze_activity
 
 START=rtstats.LOG_OFFSET+rtstats.LOG_ID.size
 SIZE=897*8
@@ -98,7 +98,10 @@ class History:
         return fresh
 
 class Recorder:
-    def __init__(self,stats,folder):
+    def __init__(self,stats,folder,profile='rt_off',requested='rt_off'):
+        self.profile=profile
+        self.requested=requested
+        self.activity=freeze_activity.Activity()
         self.stats=stats
         self.start=tick()
         self.last=self.start
@@ -107,7 +110,7 @@ class Recorder:
         self.tail=deque(maxlen=75)
         self.incidents=deque(maxlen=6)
         self.prev={}
-        self.path=folder/('Freeze-Lab-2-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.txt')
+        self.path=folder/('Freeze-Lab-3-'+requested+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.txt')
         self.stop=threading.Event()
         self.saved=-5000
         self.errors=0
@@ -140,14 +143,37 @@ class Recorder:
         elapsed=now-self.start
         row=dict(ms=elapsed,present=p,unchanged_ms=now-self.last,errors=errs,
                  active=active[:16],delta=delta,window=window,memory=mem)
+        presenter=struct.unpack_from('<Q',v,GPU_OFFSET+GPU.size)[0]
+        if presenter:row['present_thread']=presenter
+        try:
+            priority=[presenter]+[item[2] for item in active[:16]]
+            row['activity']=self.activity.sample(pid,elapsed,now-self.last if frames else 0,priority)
+        except Exception:
+            self.errors+=1
+            row['activity']={'unavailable':True}
         self.tail.append(row)
         new=self.history.update(elapsed,frames,window,mem,errs)
         if new:
             self.incidents.append(list(self.tail)[-10:])
             self.history.open['kind_at_detection']=self.history.open['kind']
             self.history.open['last_present_result']=totals.get('vkQueuePresentKHR',[0]*6)[5] if self.history.open['present_errors'] else None
+        episode=self.history.open
+        if episode:
+            if window!='foreground':episode.setdefault('first_nonforeground_sample_ms',elapsed)
+            if new:
+                episode['active_at_detection']=row['active']
+                episode['recent_vulkan']=sorted(
+                    ([name,vals[1]] for name,vals in totals.items() if vals[1] is not None),
+                    key=lambda item:item[1])[:12]
+                episode['activity']=[]
+            samples=episode['activity']
+            if new or 'waits' in row['activity'] or elapsed-samples[-1]['ms']>=6000:
+                samples.append(dict(ms=elapsed,window=window,**row['activity']))
+                if len(samples)>8:del samples[3]
         if not final and not new and now-self.saved<5000:return
-        report=dict(lab='Freeze Lab 2 / 0.6.0 / RT Off',finished=final,attached=attached,
+        report=dict(lab='Freeze Lab 3 / 0.6.1',requested=self.requested,profile=self.profile,
+                    activity_format='Process CPU ms and IO deltas per interval (includes cached IO). top_cpu: [tid,cpu_ms] per thread_interval_ms. Wait nodes: kind, Windows status, game tid if applicable. No chain does not rule out a wait.',
+                    finished=final,attached=attached,
                     seconds=round(elapsed/1000,3),present=p,present_errors=errs,
                     successful_presents=frames,slot_overflow=missed,monitor_errors=self.errors,
                     memory_unit='MiB; GPU from the last Vulkan sample; missing fields unavailable',
@@ -174,18 +200,18 @@ class Recorder:
             self.stop.wait(1)
 
 @contextmanager
-def watch(stats,home):
+def watch(stats,home,profile='rt_off',requested='rt_off'):
     rec=None
     try:
         folder=Path(sys.executable).parent if getattr(sys,'frozen',False) else home/'evidence'
-        rec=Recorder(stats,folder)
+        rec=Recorder(stats,folder,profile,requested)
         rec.saved=-5000
         try:rec.sample()
         except OSError:
             rec.path=home/'evidence'/rec.path.name
             rec.sample()
         rec.thread.start()
-        print('Freeze Lab 2 | '+str(rec.path),flush=True)
+        print('Freeze Lab 3 | '+str(rec.path),flush=True)
     except Exception as ex:
         print('Freeze monitor unavailable:',type(ex).__name__,flush=True)
         rec=None
@@ -195,4 +221,4 @@ def watch(stats,home):
         if rec:
             rec.stop.set()
             rec.thread.join(timeout=4)
-            print('Freeze Lab 2 | '+str(rec.path),flush=True)
+            print('Freeze Lab 3 | '+str(rec.path),flush=True)

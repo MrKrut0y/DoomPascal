@@ -5,10 +5,11 @@ sys.path[:0]=['tools','tests']
 from launcher_config_test import fixture
 exe=Path('dist/DoomPascal-Freeze.exe').resolve()
 r=CArchiveReader(str(exe))
-for file in ['off-native.dll','off-native.sha256','amd.dll','amd.sha256','vkcheck.exe','vk13.txt','loader.sha256','loader-exports.txt','spvtools/spirv-as.exe','spvtools/spirv-dis.exe','spvtools/spirv-val.exe']:
+for file in ['proxy.dll','proxy.sha256','native.dll','native.sha256','off-native.dll','off-native.sha256','amd.dll','amd.sha256','vkcheck.exe','vk13.txt','loader.sha256','loader-exports.txt','spvtools/spirv-as.exe','spvtools/spirv-dis.exe','spvtools/spirv-val.exe']:
     assert r.extract(file.replace('/','\\'))==Path('build/payload',file).read_bytes()
 assert not any(k.endswith('vulkan-1_real.dll') or 'cpu-test' in k for k in r.toc)
 assert 'freeze_system' in r.open_embedded_archive('PYZ.pyz').toc
+assert 'freeze_activity' in r.open_embedded_archive('PYZ.pyz').toc
 assert 'freeze_apis' in r.open_embedded_archive('PYZ.pyz').toc
 print('PASS packaged components')
 with tempfile.TemporaryDirectory() as tmp:

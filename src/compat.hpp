@@ -7,7 +7,7 @@ namespace compat {
 struct Info {
     VkPhysicalDeviceProperties props{};
     bool queried=false, pipeline=false, accel=false, deferred=false, address=false;
-    bool query=false, fp16=false, mesh=false, swap=false, pipelineLibrary=false, memoryBudget=false;
+    bool query=false, fp16=false, mesh=false, swap=false, pipelineLibrary=false, memoryBudget=false, shadingRate=false;
     const char* status() const {
         if(!queried)return "probe_failed";
         const bool nvidia=props.vendorID==0x10de;
@@ -90,6 +90,7 @@ inline Info inspect(VkPhysicalDevice gpu,PFN_vkGetPhysicalDeviceProperties prope
         i.swap=has("VK_KHR_swapchain");
         i.memoryBudget=has("VK_EXT_memory_budget");
         i.pipelineLibrary=has("VK_KHR_pipeline_library");
+        i.shadingRate=has("VK_KHR_fragment_shading_rate");
         VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceRayTracingPipelineFeaturesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};

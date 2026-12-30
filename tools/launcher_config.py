@@ -25,7 +25,7 @@ class ConfigError(RuntimeError):
         super().__init__('launcher.cfg: ' + self.en)
 
 
-def prepare(data, patch):
+def prepare(data, patch, *, nvidia_version=None):
     """Return the original bytes or a reversible edit of the two NVIDIA settings."""
     if len(data) > LIMIT:
         raise ConfigError('file too large', 'слишком большой файл')
@@ -62,7 +62,11 @@ def prepare(data, patch):
     if found[EXACT][0] or found[NVIDIA][0] > 59636:
         raise ConfigError('unsupported NVIDIA driver requirement',
                           'неподдерживаемое требование к драйверу NVIDIA')
-    for key, target in ((NVIDIA, 58278), (HAGS, 0)):
+    # Cap only the temporary Steam requirement, never increase a lower one.
+    target_driver=58278
+    if type(nvidia_version) is int and 10000<=nvidia_version<target_driver:
+        target_driver=nvidia_version
+    for key, target in ((NVIDIA, target_driver), (HAGS, 0)):
         if key in found:
             value, index, (start, end) = found[key]
             if value > target:
@@ -76,14 +80,14 @@ def prepare(data, patch):
     return result
 
 
-def read(path, patch):
+def read(path, patch, *, nvidia_version=None):
     if not path.is_file():
         raise ConfigError('file missing. Verify game files in Steam.',
                           'файл отсутствует. Проверьте целостность файлов в Steam.')
     with path.open('rb') as f:
         original = f.read(LIMIT + 1)
     try:
-        return original, prepare(original, patch)
+        return original, prepare(original, patch, nvidia_version=nvidia_version)
     except ConfigError as exc:
         if len(original) > LIMIT:
             raise

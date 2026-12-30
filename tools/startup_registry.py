@@ -18,6 +18,10 @@ vkQueueSubmit vkQueueSubmit2 vkQueueWaitIdle vkDeviceWaitIdle vkQueuePresentKHR
 vkWaitSemaphores vkGetFenceStatus vkGetSemaphoreCounterValue vkSignalSemaphore
 vkGetQueryPoolResults vkResetFences vkDestroySwapchainKHR vkFreeMemory vkQueueBindSparse
 vkResetCommandPool vkResetCommandBuffer vkGetEventStatus
+vkDestroyImage vkDestroyImageView vkDestroyBuffer vkDestroyBufferView vkDestroyFramebuffer
+vkDestroyPipeline vkDestroyPipelineLayout vkDestroyRenderPass vkDestroySampler
+vkDestroyDescriptorPool vkResetDescriptorPool vkFreeDescriptorSets
+vkDestroyCommandPool vkFreeCommandBuffers vkUnmapMemory
 ''').split())
 
 

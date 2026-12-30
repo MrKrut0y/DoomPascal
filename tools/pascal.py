@@ -50,7 +50,7 @@ def busy():
 
 LIBS={'native_rt':'native','pascal':'proxy','rt_off':'amd','rt_off_native':'off-native'}
 
-def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None):
+def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None,nvidia_version=None):
     if package is not None:
         demand(direct_hash is None,'Conflicting launch methods.')
         xbox.verify(package,game)
@@ -74,11 +74,11 @@ def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,
         p=game/name
         demand(not p.is_symlink() and p.resolve().is_relative_to(game.resolve()),'Unexpected link')
     if patch:
-        return launcher_config.read(game/CFG,patch=True)
+        return launcher_config.read(game/CFG,patch=True,nvidia_version=nvidia_version)
     return None
 
-def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None):
-    config=inspect(game,verified,profile,nvidia,direct_hash=direct_hash,package=package)
+def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None,nvidia_version=None):
+    config=inspect(game,verified,profile,nvidia,direct_hash=direct_hash,package=package,nvidia_version=nvidia_version)
     files={REAL:(SYSTEM/DLL).read_bytes()}
     if config is not None:
         orig,new=config
@@ -174,7 +174,7 @@ def cleanup():
             except OSError:
                 continue
 
-def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
+def serve(launch,notify=lambda *args:None,fast=True,prepared=False,profile='pascal',requested='auto'):
     if not prepared:
         prepare()
     cleanup()
@@ -183,7 +183,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False):
         setup=time.monotonic()-started
         notify('preloaded',loaded,round(setup,2))
         try:
-            with rtstats.session(tr.queue) as stats, freeze.watch(stats,HOME):
+            with rtstats.session(tr.queue) as stats, freeze.watch(stats,HOME,profile,requested):
                 return pump(launch,notify,hits,loaded,setup,stats)
         finally:
             if not busy():
@@ -215,7 +215,7 @@ def off_snapshot(stats,elapsed,loaded,warm,total,cached,errors,pending):
                     preloaded=loaded,memory_hits=warm,requests=total,file_hits=cached,
                     errors=errors,processed=warm+total,pending_requests=pending,
                     graphics_pipelines=graphics,vulkan_startup=startup)
-        atomic(HOME/'evidence/last-freeze-lab2.json',json.dumps(report,indent=2).encode())
+        atomic(HOME/'evidence/last-freeze-lab3.json',json.dumps(report,indent=2).encode())
         return True
     except (OSError,ValueError):
         return False
@@ -278,7 +278,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     if tr.raster and now-start>=next_snapshot and not stats.presents():
                         next_snapshot=now-start+30
                         if off_snapshot(stats,now-start,loaded,warm,total,cached,errors,len(pending)) and not announced:
-                            notify('snapshot',str(HOME/'evidence/last-freeze-lab2.json'))
+                            notify('snapshot',str(HOME/'evidence/last-freeze-lab3.json'))
                             announced=True
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
@@ -297,10 +297,14 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         graphics=pipeline_trace.report(*stats.graphics_log(),startup=startup)
                         report['graphics_pipelines']=graphics
                         report['vulkan_startup']=startup or {'status':graphics.get('status','unavailable')}
+                    elif stats.graphics_log()[0]:
+                        devices={}
+                        pipeline_trace.report(*stats.graphics_log(),startup=devices)
+                        report['device_commands']=devices.get('device_commands',{})
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-freeze-lab2.json' if tr.raster else 'last-session-060.json'),payload)
+                    atomic(HOME/'evidence'/('last-freeze-lab3.json' if tr.raster else 'last-session-061.json'),payload)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-freeze-lab2.json'))
+                        notify('no_frame',str(HOME/'evidence'/'last-freeze-lab3.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
@@ -316,12 +320,12 @@ def launch_flags(no_intro=False,native=False):
     args=FLAGS[:2] if native else FLAGS + ['+r_skipImageDiscards','1']
     return args+(['+com_skipIntroVideo','1'] if no_intro else [])
 
-def native_session(launch,notify,baseline):
+def native_session(launch,notify,baseline,requested='auto'):
     # No shader worker, cache, FIFO override or engine graphics flags.
     tr.queue.mkdir(parents=True,exist_ok=True)
     (HOME/'evidence').mkdir(exist_ok=True)
     name='rt-baseline' if baseline else 'rt-performance'
-    with rtstats.session(tr.queue,native=True,baseline=baseline) as stats:
+    with rtstats.session(tr.queue,native=True,baseline=baseline) as stats, freeze.watch(stats,HOME,'native_rt',requested):
         notify('waiting')
         start=time.monotonic()
         child=launch()
@@ -342,7 +346,7 @@ def native_session(launch,notify,baseline):
                             elapsed_seconds_and_present_count=samples)
                 data=json.dumps(report,indent=2).encode()
                 atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-060.json',data)
+                atomic(HOME/'evidence/last-session-061.json',data)
                 notify('rt_done',summary,baseline)
                 return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:
@@ -357,8 +361,9 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
     # Resolve relative paths before switching to the private shader cache.
     if selection is None and action in ('check','play'):
         selection=locate() if mode=='auto' else installations.find(mode)
+    details={}
     def probe():
-        return gpucheck.check(ROOT,HOME,off=off)
+        return gpucheck.check(ROOT,HOME,off=off,details=details)
     k=ctypes.WinDLL('kernel32',use_last_error=True)
     k.CreateMutexW.restype=ctypes.c_void_p
     k.CloseHandle.argtypes=[ctypes.c_void_p]
@@ -398,6 +403,8 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         demand(not baseline or profile=='native_rt','RT baseline requires a native Ray Query GPU.')
         flags=launch_flags(no_intro,profile=='native_rt')
         extra={}
+        if nvidia and not (direct or package) and profile in ('pascal','rt_off') and 'nvidia_version' in details:
+            extra['nvidia_version']=details['nvidia_version']
         if direct or package:
             flags=flags[2:]  # remove Steam's -applaunch and AppID
         if package:
@@ -444,8 +451,9 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
                     return subprocess.Popen([exe,*flags],cwd=game)
                 subprocess.Popen([client,*flags],cwd=client.parent)
             with xbox.session() if package else nullcontext():
-                if profile=='native_rt':attached=native_session(launch,notify,baseline)
-                else:attached=serve(launch,notify,prepared=True)
+                requested='rt_off' if off else 'auto'
+                if profile=='native_rt':attached=native_session(launch,notify,baseline,requested)
+                else:attached=serve(launch,notify,prepared=True,profile=profile,requested=requested)
                 if package and not attached:notify('xbox_inactive')
         finally:
             if STATE.exists():
