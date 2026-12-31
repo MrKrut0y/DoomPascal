@@ -79,12 +79,17 @@ def decode(view,offset,start,freq):
     result['tracked_apis']=len(APIS)
     available={'device':set(),'instance':set()}
     unavailable={}
+    sizes='vkGetAccelerationStructureBuildSizesKHR'
+    size_queries=dict(device_lookups=0,device_resolved=0,calls=result['counts'].get(sizes,0))
     for i in range(min(QUERIES,total)):
         pos=offset+TABLE+QUERY.size*i
         index,thread,t,after,flags,raw=QUERY.unpack_from(view,pos)
         if index!=i+1 or (stamp and t>stop):continue
         raw=raw.split(b'\0',1)[0]
         if not re.fullmatch(rb'vk[A-Za-z0-9_]{1,117}',raw):continue
+        if flags&1 and raw==sizes.encode('ascii'):
+            size_queries['device_lookups']+=1
+            size_queries['device_resolved']+=int(bool(flags&4))
         if (flags&6)==6:
             available['device' if flags&1 else 'instance'].add(raw.decode('ascii'))
             continue
@@ -97,6 +102,7 @@ def decode(view,offset,start,freq):
         item['count']+=1
         item['on_fault_thread'] |= thread==tid
         item.update(last_thread=thread,last_us=us(t),last_after_id=after)
+    result['as_build_sizes']=size_queries
     result['lookups']=dict(available={k:sorted(v) for k,v in available.items()},entries=list(unavailable.values()),overflow=max(0,total-QUERIES),
                            rejected_names=rejected)
     return result

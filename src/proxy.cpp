@@ -128,7 +128,7 @@ static bool testGPU(VkPhysicalDevice gpu){
 #endif
     return info.rx5000Off();
 #else
-    #ifdef LAB7_CONTROL
+    #ifdef LAB8_CONTROL
     return info.pascalOff() && info.props.deviceID==0x1b06;
 #else
     return info.raster() || info.pascalOff();
@@ -139,7 +139,7 @@ static bool testGPU(VkPhysicalDevice gpu){
 #endif
 }
 #ifdef AMD_RASTER
-// Lab 7 only changes the game's view of the selected adapter. Eligibility,
+// Lab 8 only changes the game's view of the selected adapter. Eligibility,
 // the launcher and creation of the real device always use the original values.
 namespace rx_vendor {
 inline bool neutral(){auto m=rtstats::labMode();return m==1 || m==2;}
@@ -480,20 +480,33 @@ void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,
     vkGetPhysicalDeviceFormatProperties2(g,fmt,p);
     if(fmt!=VK_FORMAT_R16G16B16A16_UNORM)return;
 #ifdef AMD_RASTER
-    // Only the idTechLauncher compatibility probe needs this format bit.
-    // The game and unrelated devices retain the exact driver response.
-    if(launcher() && testGPU(g)){
+    // The engine also checks format 91 before loading its AS function table.
+    // RT Off handles the build-size query and AS objects locally. No AS
+    // operations or synthetic vertex format capabilities go to the driver.
+    const bool isLauncher=launcher();
+#ifdef NATIVE_OFF
+    const bool isGame=capture();
+#else
+    const bool isGame=false; // GTX control keeps the native format response.
+#endif
+    if((isLauncher || isGame) && testGPU(g)){
         auto& flags=p->formatProperties.bufferFeatures;
         const auto before=flags;
         flags|=VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR;
+        if(isGame){
+            for(auto node=(VkBaseOutStructure*)p->pNext;node;node=node->pNext)
+                if(node->sType==VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3)
+                    reinterpret_cast<VkFormatProperties3*>(node)->bufferFeatures|=
+                        VK_FORMAT_FEATURE_2_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR;
+        }
         rtstats::View marker(true);
         if(marker.data){
             auto view=marker.data+rtstats::labOffset;
-            InterlockedExchange64(view+rtstats::formatBefore,before);
-            InterlockedExchange64(view+rtstats::formatAfter,flags);
-            InterlockedIncrement64(view+rtstats::formatSeen);
+            InterlockedExchange64(view+(isLauncher?rtstats::formatBefore:rtstats::gameFormatBefore),before);
+            InterlockedExchange64(view+(isLauncher?rtstats::formatAfter:rtstats::gameFormatAfter),flags);
+            InterlockedIncrement64(view+(isLauncher?rtstats::formatSeen:rtstats::gameFormatSeen));
         }
-        record("launcher fmt91 original=%08x reported=%08x",before,flags);
+        record("%s fmt91 original=%08x reported=%08x",isLauncher?"launcher":"game",before,flags);
     }
 #endif
     record("fmt91 buffer=%08x",p->formatProperties.bufferFeatures);

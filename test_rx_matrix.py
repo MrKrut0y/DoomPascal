@@ -22,12 +22,18 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
             assert fmt['queries']==int(pci!='67df')
             if pci!='67df':
                 assert fmt['adjusted'] and fmt['original']=='00000058' and fmt['reported']=='20000058'
-    print('PASS launcher-only format adjustment and unaffected device',flush=True)
+            assert not stats.lab()['game_format91']['queries']
+    with rtstats.session(queue,mode=1) as stats:
+        subprocess.run([exe,'67df'],cwd=base,timeout=15,check=True)
+        assert not stats.lab()['game_format91']['queries']
+    print('PASS separate launcher probe and unaffected device in both processes',flush=True)
     for pci in ('731e','731f','7340'):
         for mode in (1,2,3,4):
             with rtstats.session(queue,mode=mode) as stats:
                 subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
                 flight=stats.flight()
+                assert flight['as_build_sizes']==dict(device_lookups=2,device_resolved=2,calls=1)
+                assert stats.lab()['game_format91']==dict(queries=2,original='00000058',reported='20000058',adjusted=True)
                 assert flight['open_calls'][-1]['api']=='vkGetSwapchainImagesKHR'
                 assert flight['milestones']['vkCreateSwapchainKHR']==1
                 queries={e['api']:e for e in flight['lookups']['entries']}

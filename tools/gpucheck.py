@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 VERSION='0.6.0'
-REPORT='gpu-check-rx5000-lab7.txt'
+REPORT='gpu-check-rx5000-lab8.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll

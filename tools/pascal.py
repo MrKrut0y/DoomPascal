@@ -178,11 +178,11 @@ def cleanup():
 REPORT_PATH=None
 def save_lab(report,stats):
     global REPORT_PATH
-    report.update(lab='RX 5000 AMD Lab 7',experiment=stats.lab())
+    report.update(lab='RX 5000 AMD Lab 8',experiment=stats.lab())
     report['game_exe_sha256']=getattr(stats,'game_digest',None)
     report['first_frame']=stats.flight()
     if not tr.keep_fp16 and tr.raster:
-        report['lab']='Lab 7 GTX control'
+        report['lab']='Lab 8 GTX control'
         report['experiment']['precision']='FP32'
         report['experiment']['vendor_test'].update(neutral_requested=False,filter_requested=False)
     if 'profile' not in report:report['profile']=stats.finish()
@@ -204,7 +204,7 @@ def save_lab(report,stats):
             and 0 < c.get('driver_start_us',0) <= (watch.get('last_us') or 0)]
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
-        name=('GTX-Control7-' if report['lab']=='Lab 7 GTX control' else 'RX5000-Lab7-')+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        name=('GTX-Control8-' if report['lab']=='Lab 8 GTX control' else 'RX5000-Lab8-')+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
         base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
         REPORT_PATH=base/name
     try:atomic(REPORT_PATH,payload)
@@ -230,7 +230,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,me
                 stats.started_at=time.time()
                 try:
                     save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
-                    print('AMD Lab 7 | '+str(REPORT_PATH),flush=True)
+                    print('AMD Lab 8 | '+str(REPORT_PATH),flush=True)
                     return pump(launch,notify,hits,loaded,setup,stats)
                 except Exception:
                     if not getattr(stats,'lab_finished',False):
@@ -366,7 +366,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         except (AttributeError,OSError,ValueError,TypeError):pass
                     save_lab(report,stats)
                     stats.lab_finished=True
-                    print('\nAMD Lab 7 | '+str(REPORT_PATH),flush=True)
+                    print('\nAMD Lab 8 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:

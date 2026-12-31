@@ -17,7 +17,7 @@ enum Api {
 #undef DP_START_void
     apiCount
 };
-static_assert(apiCount<=flightCounts && labWords==42);
+static_assert(apiCount<=flightCounts && labWords==45);
 inline volatile LONG64* buffer(){
     auto data=counters();
     return data?data+labOffset+labWords:nullptr;

@@ -20,7 +20,7 @@ LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
 COMMANDS=('vkCmdSetFragmentShadingRateKHR','vkCmdPipelineBarrier2KHR','vkCmdSetEvent2KHR',
           'vkCmdResetEvent2KHR','vkCmdWaitEvents2KHR','vkCmdWriteTimestamp2KHR','vkQueueSubmit2KHR')
-LAB=struct.Struct('<42Q')
+LAB=struct.Struct('<45Q')
 AMD_EXTENSIONS=('VK_AMD_gcn_shader','VK_AMD_shader_explicit_vertex_parameter',
                 'VK_AMD_shader_trinary_minmax','VK_AMD_memory_overallocation_behavior')
 MODULES=('game','proxy','system_loader','amdvlk64','amdvlk64a','amdxc64')
@@ -33,7 +33,7 @@ class Session:
         (mode,launcher,game,flags,pci,serial,half,pairs,eligible,applied,fail,entered,returned,failed,
          before,after,seen,enabled,freq,start,end,busy,count,first,last,tid,kind,
          target,sync,added,missing,bridged,called,fixed,nondefault,sync_calls,
-         neutral,hidden,requested,cutoff,module,offset)=LAB.unpack_from(self.view,LAB_OFFSET)
+         neutral,hidden,requested,cutoff,module,offset,game_before,game_after,game_seen)=LAB.unpack_from(self.view,LAB_OFFSET)
         def micros(t):
             return (t-start)*1000000//freq if freq and start and t>=start else None
         watch=dict(enabled=bool(enabled),origin='game_vulkan_startup',end_us=micros(end),
@@ -55,10 +55,12 @@ class Session:
                       sync2_enabled=bool(sync),sync2_added=bool(added),
                       missing=names_for(missing),bridged=names_for(bridged),called=names_for(called),
                       fixed_rate_calls=fixed,non_default_rate_calls=nondefault,sync2_calls=sync_calls)
-        fmt=dict(queries=seen,original=f'{before:08x}' if seen else None,
-                 reported=f'{after:08x}' if seen else None,adjusted=bool(seen and before!=after))
+        def fmt(before,after,seen):
+            return dict(queries=seen,original=f'{before:08x}' if seen else None,
+                        reported=f'{after:08x}' if seen else None,adjusted=bool(seen and before!=after))
         names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
-        return dict(mode=mode,precision='FP16',launcher_format91=fmt,startup_watch=watch,
+        return dict(mode=mode,precision='FP16',launcher_format91=fmt(before,after,seen),
+                    game_format91=fmt(game_before,game_after,game_seen),startup_watch=watch,
                     vendor_test=vendor,dispatch=dispatch,target=dict(requested='control',
                                 pair_seen=pairs,eligible=eligible,applied=applied,fragment_failures=fail,
                                 entered=entered,returned=returned,nonzero=failed),

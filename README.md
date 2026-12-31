@@ -1,6 +1,6 @@
-# DoomPascal · AMD Lab 7 for Radeon RX 5000
+# DoomPascal · AMD Lab 8 for Radeon RX 5000
 
-Windows x64 diagnostics for startup crashes and black screens on RX 5500 XT, RX 5700 and RX 5700 XT. A fix has yet to be confirmed. The game has yet to reach the menu on these cards in our tests. The public build checks for a compatible RX 5000 GPU.
+Windows x64 test build for a crash before the first frame on Radeon RX 5000. We still need players to confirm whether the game reaches the menu on the RX 5500, RX 5700 and RX 5700 XT.
 
 ## How to test
 
@@ -12,7 +12,7 @@ Windows x64 diagnostics for startup crashes and black screens on RX 5500 XT, RX 
 
 ## Modes
 
-Only the game sees these changes. The launcher, GPU check and driver retain the real adapter identity. All modes use RT Off and native FP16. Options 1, 3 and 4 skip startup videos.
+All modes use RT Off and native FP16. Lab 8 now adjusts the Vulkan format 91 response for both the launcher and the game. This tests whether the engine loads the functions handled by RT Off. Options 1, 3 and 4 skip startup videos.
 
 | Key | Test |
 | --- | --- |
@@ -27,12 +27,8 @@ Modes 1–3 retain the shading rate and synchronization workarounds from Lab 4. 
 
 ## Report
 
-Attach the new `RX5000-Lab7-*.json` next to the EXE to your GitHub issue. Include the GPU, driver and what appeared on screen. If you had to stop the game, please mention that. The fallback location is `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\`. If the GPU check fails, look there for `gpu-check-rx5000-lab7.txt`.
+Attach the new `RX5000-Lab8-*.json` next to the EXE to your GitHub issue. Include the GPU, driver and what appeared on screen. If you had to stop the game, please mention that. The fallback location is `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\`. If the GPU check fails, look there for `gpu-check-rx5000-lab8.txt`.
 
-Lab 7 tracks 225 Vulkan commands. In `first_frame`, `device_idle_windows` shows up to 32 subsequent calls on the same thread for each of its last eight completed `vkDeviceWaitIdle` calls. If a thread tries to execute code at address zero after such a wait, `fault_after_idle` reports the time since the wait returned.
-
-The `first_frame` section preserves the last 64 tracked Vulkan calls on the thread that tried to execute code at address zero, even if the text log filled up earlier. It also records milestones before the first frame and function availability before and after the mod’s changes. The report includes the game executable’s SHA-256 when available. Only the JSON is needed. Please leave game files out of your report.
-
-The report shows which changes reached the game and the last tracked Vulkan calls on the thread that encountered an access violation. For a possible call to address zero, the mod checks one return address on that thread's stack. If it belongs to a recognized module, the report includes the module label and relative offset. This is a diagnostic clue. No stack contents or absolute addresses are included in the JSON. Review it before sharing. Nothing is uploaded automatically.
+In the report, `experiment.game_format91` shows the format response the game received. The `first_frame.as_build_sizes` counters show device lookups, resolved lookups and calls to `vkGetAccelerationStructureBuildSizesKHR` before the first frame or a fault. Review the JSON before sharing it. Nothing is uploaded automatically.
 
 If the console closed early, close the game and run `.\DoomPascal-RX5000.exe --restore` in PowerShell from the extracted folder.

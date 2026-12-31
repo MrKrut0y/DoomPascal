@@ -17,7 +17,7 @@ constexpr unsigned labOffset=count+4+shaderRows*shaderWords+logWords;
 enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActive, halfModules, pairSeen, eligible, applied, failedTemp, entered, returned, failedPipeline, formatBefore, formatAfter, formatSeen, watchEnabled, watchFreq, watchStart, watchEnd, watchBusy, avCount, avFirst, avLast, avThread, avKind,
     avTarget, syncEnabled, syncAdded, missingMask, bridgedMask, calledMask,
     fixedCalls, nonDefaultCalls, syncCalls, vendorReads, hiddenAmd, requestedAmd,
-    avAt, avModule, avOffset, labWords };
+    avAt, avModule, avOffset, gameFormatBefore, gameFormatAfter, gameFormatSeen, labWords };
 // Flight recorder follows the original Lab 5 words (see tools/lab6.py).
 constexpr unsigned flightHeader=8,flightCounts=256,flightThreads=128,flightDepth=64,
     flightEvent=6,idleDepth=32,idleCount=8,idleWords=6+idleDepth*flightEvent,

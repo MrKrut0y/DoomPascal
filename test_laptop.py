@@ -39,6 +39,10 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     v12.shaderFloat16=VK_TRUE; dc.pNext=&v12;
     VkPhysicalDeviceVulkan13Features dr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     dr.dynamicRendering=VK_TRUE; v12.pNext=&dr;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
+    dr.pNext=&as; as.pNext=&rt; as.accelerationStructure=VK_TRUE; rt.rayTracingPipeline=VK_TRUE;
+    dc.enabledExtensionCount=5; dc.ppEnabledExtensionNames=required;
     VkDevice d{};''').replace('puts("PASS:', 'Sleep(2100); puts("PASS:')
     code=code.replace('std::atomic<unsigned> ready{};', '''VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount=1;ri.pColorAttachmentFormats=&color.format;
@@ -108,9 +112,34 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
            !strcmp(name,"VK_AMD_shader_explicit_vertex_parameter") || !strcmp(name,"VK_AMD_shader_trinary_minmax"))++amd;
     }
     assert(swap);
+    unsigned matched=0;
+    const char* required[]={"VK_KHR_deferred_host_operations","VK_KHR_pipeline_library","VK_KHR_ray_tracing_pipeline",
+                            "VK_KHR_acceleration_structure","VK_KHR_ray_query"};
+    for(auto wanted:required)
+        for(unsigned j=0;j<num;++j)matched+=!strcmp(wanted,entries[j].extensionName);
+    assert(matched==5);
+    LOAD(vkGetPhysicalDeviceFormatProperties2);
+    VkFormatProperties2 fmt{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2};
+    vkGetPhysicalDeviceFormatProperties2(gpu,VK_FORMAT_R16G16B16A16_UNORM,&fmt);
+    assert(fmt.formatProperties.bufferFeatures & VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR);
     printf("AMD optional extensions %u\\n",amd);
     """)
     code=code.replace('    LOAD(vkGetDeviceQueue);', """
+    assert(dc.enabledExtensionCount==5 && dr.pNext==&as && as.pNext==&rt && rt.rayTracingPipeline);
+    LOAD(vkDeviceWaitIdle);LOAD(vkCreateBuffer);LOAD(vkDestroyBuffer);
+    auto sizes=(PFN_vkGetAccelerationStructureBuildSizesKHR)vkGetDeviceProcAddr(d,"vkGetAccelerationStructureBuildSizesKHR");
+    assert(sizes && vkDeviceWaitIdle(d)==VK_SUCCESS);
+    VkAccelerationStructureBuildGeometryInfoKHR geom{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+    VkAccelerationStructureBuildSizesInfoKHR sizesOut{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+    sizes(d,VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,&geom,nullptr,&sizesOut);
+    assert(sizesOut.accelerationStructureSize==256 && sizesOut.buildScratchSize==256);
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size=sizesOut.accelerationStructureSize;
+    bufferInfo.usage=VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR;
+    VkBuffer data{};
+    assert(vkCreateBuffer(d,&bufferInfo,nullptr,&data)==VK_SUCCESS);
+    assert(bufferInfo.usage==VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+    vkDestroyBuffer(d,data,nullptr);
     LOAD(vkCreateFence);LOAD(vkDestroyFence);LOAD(vkGetFenceStatus);
     VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     fc.flags=VK_FENCE_CREATE_SIGNALED_BIT;
@@ -157,6 +186,10 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert not flight['lost_thread_calls'] and not flight['frozen']
                 assert any(e['api']=='vkDestroyPipeline' and e.get('result')==0 for e in flight['recent'])
                 x=report['experiment']
+                assert report['lab']=='RX 5000 AMD Lab 8'
+                assert x['game_format91']['queries']==1 and x['game_format91']['adjusted']
+                assert flight['as_build_sizes']==dict(device_lookups=1,device_resolved=1,calls=1)
+                assert flight['device_idle_windows'][0]['following'][0]['api']=='vkGetAccelerationStructureBuildSizesKHR'
                 assert bool(x['vendor_test']['neutral_queries'])==(mode in (1,2))
                 assert x['vendor_test']['filter_requested']==(mode in (1,2,3))
                 calls=report['vulkan_startup']['calls']

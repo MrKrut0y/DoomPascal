@@ -13,7 +13,7 @@ defs=['-D'+d+'=1' for d in ['AMD_RASTER','NATIVE_OFF','LAUNCHER_TEST','CAPTURE',
 control='--control' in sys.argv
 if control:
     defs.remove('-DNATIVE_OFF=1')
-    defs.append('-DLAB7_CONTROL=1')
+    defs.append('-DLAB8_CONTROL=1')
     assert '--probe' not in sys.argv and '--zip' not in sys.argv
 lib=core/('amd.dll' if control else 'off-native.dll')
 if '--build' in sys.argv or '--probe' in sys.argv:
@@ -53,7 +53,7 @@ if '--package' in sys.argv:
     run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console','--name','GTX-Control' if control else 'DoomPascal-RX5000',*args,
         '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/gtx_control.py' if control else 'tools/launcher.py')
 if '--zip' in sys.argv:
-    zipname='DoomPascal-RX5000-AMD-Lab-7.zip'
+    zipname='DoomPascal-RX5000-AMD-Lab-8.zip'
     with zipfile.ZipFile(zipname,'w',zipfile.ZIP_DEFLATED) as z:
         z.write('dist/DoomPascal-RX5000.exe','DoomPascal-RX5000.exe')
         for n in [Path('README.md'),Path('README.ru.md'),*sorted(Path('licenses').glob('*.txt'))]:z.write(n,n.as_posix())

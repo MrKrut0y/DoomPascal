@@ -103,17 +103,40 @@ int main(int argc,char** argv){
         assert(fmt.formatProperties.bufferFeatures==(device==0x67df ? 0x58u : 0x20000058u));
         return 0;
     }
-    assert(capture() && fmt.formatProperties.bufferFeatures==0x58);
+    assert(capture());
+    if(device==0x67df){
+        assert(fmt.formatProperties.bufferFeatures==0x58);
+        return 0;
+    }
+    assert(fmt.formatProperties.bufferFeatures==0x20000058);
+    VkFormatProperties3 wide{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
+    wide.bufferFeatures=0x100000058ULL;
+    fmt.pNext=&wide;
+    trace_vkGetPhysicalDeviceFormatProperties2(gpu,VK_FORMAT_R16G16B16A16_UNORM,&fmt);
+    assert(wide.bufferFeatures==0x120000058ULL && fmt.pNext==&wide && !wide.optimalTilingFeatures);
+    for(auto name:{"VK_KHR_ray_query","VK_KHR_ray_tracing_pipeline","VK_KHR_deferred_host_operations",
+                   "VK_KHR_acceleration_structure","VK_KHR_pipeline_library"})
+        assert(has(list,count,name));
     assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS);
     assert(!has(list,count,"VK_NV_mesh_shader"));
     VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     v.shaderFloat16=VK_TRUE;
     VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&v};
-    const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query"};
-    ci.enabledExtensionCount=2;ci.ppEnabledExtensionNames=names;
+    const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query","VK_KHR_ray_tracing_pipeline",
+                         "VK_KHR_deferred_host_operations","VK_KHR_acceleration_structure"};
+    ci.enabledExtensionCount=5;ci.ppEnabledExtensionNames=names;
     VkDevice d{};
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
-    assert(v.shaderFloat16 && ci.enabledExtensionCount==2);
+    assert(v.shaderFloat16 && ci.enabledExtensionCount==5);
+    // The general loader and the engine both request this command.
+    constexpr auto key="vkGetAccelerationStructureBuildSizesKHR";
+    assert(trace_vkGetDeviceProcAddr(d,key));
+    auto sizes=(PFN_vkGetAccelerationStructureBuildSizesKHR)trace_vkGetDeviceProcAddr(d,key);
+    assert(sizes);
+    VkAccelerationStructureBuildGeometryInfoKHR info{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+    VkAccelerationStructureBuildSizesInfoKHR out{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+    sizes(d,VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,&info,nullptr,&out);
+    assert(out.accelerationStructureSize==256 && out.buildScratchSize==256 && out.updateScratchSize==256);
 
     constexpr auto vrs="vkCmdSetFragmentShadingRateKHR";
     auto native=(PFN_vkVoidFunction)vkCreateDevice;
