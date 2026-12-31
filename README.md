@@ -12,7 +12,7 @@ I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on 
 
 ![GTX 1080 Ti gameplay at 1920×1080 with the counter showing 64 FPS](evidence/gameplay.png)
 
-[Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Public releases](https://github.com/MrKrut0y/DoomPascal/releases)
+[Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [GTX 1080 Ti in real combat · 1080p60, 1.9 GB](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.6.3-beta/DoomPascal-GTX-1080-Ti-Real-Combat-1080p60.mp4) · [Public releases](https://github.com/MrKrut0y/DoomPascal/releases)
 
 ## New Windows interface
 

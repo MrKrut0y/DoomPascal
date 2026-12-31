@@ -12,7 +12,7 @@
 
 ![Игровой процесс на GTX 1080 Ti при 1920×1080 с показаниями 64 FPS](evidence/gameplay.png)
 
-[Смотреть запись игры · 1080p60, 404 МБ](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Опубликованные версии](https://github.com/MrKrut0y/DoomPascal/releases)
+[Смотреть запись игры · 1080p60, 404 МБ](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [GTX 1080 Ti в реальном бою · 1080p60, 1,9 ГБ](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.6.3-beta/DoomPascal-GTX-1080-Ti-Real-Combat-1080p60.mp4) · [Опубликованные версии](https://github.com/MrKrut0y/DoomPascal/releases)
 
 ## Новый интерфейс в Windows
 
