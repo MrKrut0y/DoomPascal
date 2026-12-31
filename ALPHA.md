@@ -1,4 +1,4 @@
-# DoomPascal 0.6.1 · Windows x64 and Linux (Wine/Proton)
+# DoomPascal 0.6.2 · Windows x64 and Linux (Wine/Proton)
 
 [English installation guide](README.md) · [Инструкция на русском](README.ru.md)
 
@@ -8,7 +8,7 @@ Run `DoomPascal.exe --diagnose` to check GPUs before launching. See the [Windows
 
 Steam mode targets build 27066359. It checks the game executables and Vulkan loader before making changes. Only profiles that need to edit `launcher.cfg` check that file. It uses a separate proxy with no bundled game shaders. Tested hardware and gameplay observations are documented in the guides.
 
-Open **DoomPascal.exe**. Start Steam for Steam mode. Press **4** to select a game folder. A registered Steam installation still launches through Steam. Xbox Game Pass and Microsoft Store installations use Windows package activation (experimental). Check the registered game with `DoomPascal.exe --xbox --check`. Other folders use direct launch. The folder choice applies to one launch. DoomPascal searches again each time it opens. Unknown direct builds require confirmation. The game may still require its own client or sign-in. Press **1** or **Enter** for standard launch, **2** to skip startup videos, **3** for experimental RT Off without startup videos, or **0** to exit. Keep the console open until the original files are restored.
+Open **DoomPascal.exe**. Start Steam for Steam mode. Click **Browse…** to select a game folder. A registered Steam installation still launches through Steam. Xbox Game Pass and Microsoft Store installations use Windows package activation (experimental). Check the registered game with `DoomPascal.exe --xbox --check`. Other folders use direct launch. The folder choice applies to one launch. DoomPascal searches again each time it opens. Unknown direct builds require confirmation. The game may still require its own client or sign-in. Choose a mode and click **Play**. Keep the window open until the original files are restored. Click **Report a problem…**. Choose **Prepare report and open GitHub** for a new issue or **Save report** for an existing one. Review the archive and attach it manually.
 
 - `DoomPascal.exe --rt-off` selects RT Off for a single launch.
 - `DoomPascal.exe --no-intro` starts the game without startup videos.

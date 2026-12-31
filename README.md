@@ -4,11 +4,9 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
-**DoomPascal 0.6.1** is an experimental Vulkan mod for NVIDIA GeForce, NVIDIA Quadro, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
+**DoomPascal 0.6.2** is an experimental Vulkan mod for NVIDIA GeForce, NVIDIA Quadro, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
 
-I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 6300 OEM (2 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/25), and [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
-
-A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135) on a GPU with **less than 8 GB of VRAM**.
+I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 5700**](https://github.com/MrKrut0y/DoomPascal/issues/22#issuecomment-8251648107), [**Radeon RX 6300 OEM (2 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/25), and [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
 **Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/DoomPascal/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Intel, Radeon and [Linux/Proton](#linux) users are especially welcome.
 
@@ -16,14 +14,42 @@ A player has [confirmed that the game runs](https://github.com/MrKrut0y/DoomPasc
 
 [Gameplay recording · 1080p60, 404 MB](https://github.com/MrKrut0y/DoomPascal/releases/download/v0.1.0-alpha.1/DoomPascal-1080Ti-Gameplay.mp4) · [Public releases](https://github.com/MrKrut0y/DoomPascal/releases)
 
-## Windows · GPU checks
+## New Windows interface
 
-1. The launcher automatically checks your GPU and Vulkan on every launch.
-2. To run diagnostics alone, open PowerShell in the extracted folder and run `.\DoomPascal.exe --diagnose`. This works without Steam or the game. If you see `preflight=candidate`, you can try launching the game. On multi-GPU systems, select the eligible graphics adapter for the game in Windows graphics settings.
-3. If you see `preflight=blocked`, check `status` for each GPU and the `loader_*` lines. If the Vulkan check fails, include `probe_stage`, `probe_reason` and any Vulkan error code in your report. Find the report at `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-061.txt`.
-4. To report your results, attach that file and include the game build, last visible screen and exact error. If gameplay works, include resolution, settings and FPS. Reports are never sent automatically.
+DoomPascal 0.6.2 introduces a graphical launcher for Windows. The main window shows the game folder, detected GPU and selected profile. You can also choose a launch mode, check for updates and prepare a bug report.
 
-If RT Off crashes or hangs on a black screen on Windows, also attach `last-session-off.json` from the same folder. If no frame appears within 30 seconds and the Vulkan log is available, DoomPascal saves a startup report and refreshes it every 30 seconds. If the game hangs, copy the report before closing the game.
+![DoomPascal 0.6.2 showing a GTX 1080 Ti and a Steam installation](evidence/launcher-en.png)
+
+## Windows · Install and play
+
+1. Close the game and its launcher. Back up your saves.
+2. Download **DoomPascal-0.6.2.zip** and extract the entire archive into a new folder outside the game directory.
+3. Open **DoomPascal.exe** without administrator privileges. For a Steam installation, start Steam first.
+4. Check the game folder and launch method at the top of the window. Click **Browse…** to select another folder.
+5. Select a mode and click **Play**. The first launch can take several minutes.
+6. Keep DoomPascal open until you exit the game and the original files have been restored.
+
+### Launch modes
+
+- **Standard launch** automatically selects a profile for your GPU.
+- **Skip intros** uses the same profile and skips the startup videos.
+- **RT Off without intros** forces experimental RT Off for one launch. If DoomPascal already selected RT Off, the last two modes work the same way.
+
+Press **1**, **2** or **3** to select a mode and **Enter** to play.
+
+**Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
+
+### Reporting a problem
+
+1. Click **Report a problem…** and review the launch summary.
+2. For a new issue, click **Prepare report and open GitHub**. For an existing issue, click **Save report**. Both buttons create `DoomPascal-report.zip` and select it in File Explorer.
+3. Review the archive. To upload it to GitHub, drag the ZIP into the issue description or comment box. Uploading starts immediately. Describe what happened and submit your issue or comment.
+
+DoomPascal never sends the report automatically. The report text stays on your PC. Each ZIP is saved in its own folder under `%LOCALAPPDATA%\DoomPascalAlpha1\reports`. It includes a system summary (`system.txt`), GPU checks (`gpu-check.txt`), session statistics (`last-session.json`), filtered Vulkan events (`doom-vk.log`) and launcher stages (`launcher.log`). If the game exits before any of these are available, the corresponding file indicates that the data is missing.
+
+For a black screen in RT Off, keep DoomPascal open. If the first frame is missing and a Vulkan log is available, the mod saves a startup snapshot after 30 seconds and refreshes it every 30 seconds. Prepare the ZIP before closing the game.
+
+To check your GPU and Vulkan without launching the game, run `.\DoomPascal.exe --diagnose` in PowerShell. The report is saved to `%LOCALAPPDATA%\DoomPascalAlpha1\evidence\gpu-check-062.txt`. If you see `preflight=blocked`, check `status`, `loader_*`, `probe_stage` and `probe_reason`. On multi-GPU systems, select the desired GPU in Windows graphics settings.
 
 Windows now recognizes a verified x64 build of Vulkan Loader 1.3.300.0 by its SHA-256. For unknown hashes, the report shows the Windows signature status and signer when available. If verification fails, check `loader_reason`. A failure here stops the check before GPU detection. Do not replace the system DLL manually.
 
@@ -33,9 +59,15 @@ Windows now recognizes a verified x64 build of Vulkan Loader 1.3.300.0 by its SH
 - **RT Performance** (`native_rt`) — GeForce RTX, Radeon and Intel Arc cards with Ray Query and FP16 support can run the game with ray tracing enabled. This profile simplifies some ray queries, which may affect lighting, shadows and reflections.
 - **RT Off** skips Vulkan ray dispatches and acceleration structure builds and treats inline ray queries as misses. It runs automatically on compatible AMD, Intel and discrete NVIDIA GPUs without a ray tracing pipeline or Ray Query, including some RX 580, Vega and RX 5000 cards. You can also enable it on compatible GTX cards including the GTX 1080 Ti (`rt_off`), and on RTX, Radeon and Intel Arc cards with Ray Query and FP16 (`rt_off_native`). It requires Vulkan 1.3, buffer device address and swapchain support. Lighting errors, black screens and crashes are possible.
 
-On Windows, RT Off uses native FP16 on Radeon RX 5000 cards when the driver supports `shaderFloat16` and `VK_KHR_pipeline_library`. Otherwise it keeps the FP32 fallback. On RX 5700 and RX 5700 XT, DoomPascal creates graphics pipelines one call at a time until the first frame. This is an experimental workaround for startup crashes and hangs.
+**Radeon RX 5000.** On Windows, DoomPascal automatically applies the [AMD Lab 8](https://github.com/MrKrut0y/DoomPascal/releases/tag/rx5000-amd-lab-8) fix on eligible cards. It addresses one cause of crashes before the first frame. No separate Lab 8 download is needed.
 
-**Intel graphics** are experimental on Windows and Linux (Proton). Compatible Iris Xe and UHD GPUs without ray tracing default to RT Off. Arc GPUs with the required Vulkan features default to RT Performance. Profile selection has been tested with simulated devices. Gameplay on Intel is unverified.
+A player completed the first chapter on a [Radeon RX 5700](https://github.com/MrKrut0y/DoomPascal/issues/22#issuecomment-8251648107) with AMD Lab 8 and reported around 60 FPS at 1920×1080, medium settings and FSR Balanced. [Another RX 5700 user](https://github.com/MrKrut0y/DoomPascal/issues/28) still reports a crash at startup.
+
+On RX 5000 cards, RT Off uses native FP16 when the driver supports `shaderFloat16` and `VK_KHR_pipeline_library`. Otherwise it falls back to FP32.
+
+For Radeon RX 470, 480, 570 and 580, there is a separate [AMD Polaris Lab 1](https://github.com/MrKrut0y/DoomPascal/releases/tag/amd-polaris-lab-1) test build. Launches on these cards are still unconfirmed.
+
+**Intel graphics** are experimental on Windows and Linux (Proton). Compatible Iris Xe and UHD GPUs without ray tracing default to RT Off. Arc GPUs with the required Vulkan features default to RT Performance. [An Intel Iris Xe user confirmed a successful launch](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
 **AVX2 check** runs on Windows and Linux. If you see `avx2=no`, the launcher warns that the game may crash and lets you continue. A value of `unknown` means the check was inconclusive.
 
@@ -43,52 +75,31 @@ On Windows, RT Off uses native FP16 on Radeon RX 5000 cards when the driver supp
 
 Compatible discrete GPUs take priority over integrated graphics. Within each group, the launcher prefers RT Performance, then Pascal, then RT Off. Windows keeps its GPU preference. Check the `profile` line in the report. RT Off uses a separate cache and session report, `last-session-off.json`.
 
-## Windows · Install and play
+### Versions and updates on Windows
 
-1. Install DOOM: The Dark Ages. Close the game and its launcher. Back up your saves.
-2. Use **DoomPascal-0.6.1.zip**.
-3. Extract the entire archive into a new folder outside the game directory. No manual DLL copying is required.
-4. Open **DoomPascal.exe** without administrator privileges. Check the folder and launch method above the menu. For a Steam launch, start Steam first. Choose a mode and press Enter.
-5. Leave the console open while playing. The first launch can take several minutes.
-6. Exit the game normally. Wait for the console to confirm that the original files were restored. Open **DoomPascal.exe** each time.
+Open **Versions & updates** and choose DoomPascal, AMD Lab, Polaris Lab, CPU Lab or Freeze Lab. The list shows the latest release in each series. To get an earlier build, select its number under **GitHub release** and click **Open on GitHub**. Download the ZIP from the release page and extract it to a separate folder. Selecting a build does not switch the running version.
 
-### Launch modes
+By default, DoomPascal follows only the main series, including pre-releases. To get notifications for a Lab, select it and check **Follow this series**. Your preferences stay on this PC. The number on the button shows how many series have updates. Opening the latest release page for a Lab clears its notification.
 
-| Key | Action |
-|---|---|
-| 1 or Enter | Standard launch |
-| 2 | Skip startup videos |
-| 3 | RT Off without startup videos |
-| 4 | Choose the game folder |
-| 0 | Exit |
+**Check followed series at startup** enables background checks. **Check now** also works when automatic checks are off. You can play offline and browse the saved list. Update checks send no hardware details, subscriptions, paths or logs to GitHub.
 
-Options **1** and **2** select the GPU profile automatically. Option **3** enables experimental RT Off for one launch and skips the startup videos. If your GPU already uses RT Off automatically, **2** and **3** launch the game the same way.
-
-**Flickering** may occur in menus and when looking at the sky on some levels. If you notice it, try setting a **75 FPS** cap in the game's NVIDIA Control Panel profile. In our GTX 1080 Ti tests, flickering disappeared at that frame rate.
-
-### Update checks on Windows
-
-Each time you open the Windows launcher, DoomPascal checks [GitHub releases](https://github.com/MrKrut0y/DoomPascal/releases) in the background, including pre-releases. If an update is available, press **U**, then **Enter**, to open the release page in your browser. DoomPascal never downloads or installs updates automatically.
-
-You can start the game immediately, even if you’re offline or GitHub is unavailable. DoomPascal sends no GPU details, file paths or logs.
-
-To turn off update checks, run `.\DoomPascal.exe --disable-updates` in PowerShell from the mod folder. To turn them back on, run `.\DoomPascal.exe --enable-updates`. The setting persists across launches.
+In PowerShell, run `.\DoomPascal.exe --disable-updates` to turn off automatic checks or `.\DoomPascal.exe --enable-updates` to turn them back on.
 
 ### Game folder and direct launch on Windows
 
-On each start, DoomPascal checks Steam libraries first, then the registered Xbox / Microsoft Store package, other installed games, Epic manifests and common game folders on local drives. If it finds no game, a folder picker opens.
+On each start, DoomPascal checks Steam libraries first, then the registered Xbox / Microsoft Store package, other installed games, Epic manifests and common game folders on local drives. If the game is missing, click **Browse…** to select its folder.
 
-To choose a copy manually, press **4** and select the folder containing `DOOMTheDarkAges.exe` and `base`. Choose **1**, **2** or **3** to play. Your choice applies to this launch only.
+The selected folder must contain `DOOMTheDarkAges.exe` and the `base` directory. DoomPascal remembers your choice until you close the launcher.
 
 If the selected folder matches the Steam installation, DoomPascal uses Steam just as it does during automatic detection. For Xbox / Microsoft Store, it asks Windows to launch the registered game. For other folders, it launches the EXE directly without calling Steam or editing `launcher.cfg`. The game may still require its own client or sign-in. For unknown builds, check the path and SHA-256 before confirming. Only proceed if you trust the installation. Compatibility with other editions is unverified.
 
 ### Xbox Game Pass and Microsoft Store on Windows (experimental)
 
-Install the PC game locally and sign in to the Xbox app. Open DoomPascal and look for **Xbox / Microsoft Store** above the menu. If Steam was selected instead, press **4** and choose the Xbox game's `Content` folder. Press **1** to start.
+Sign in to the Xbox app and open DoomPascal. Check for **Xbox / Microsoft Store** at the top of the window. If necessary, click **Browse…**, select the Xbox installation’s `Content` folder, then click **Play**.
 
-Windows can register DOOM on one drive and store the game on another. If the registered path contains no game files, DoomPascal checks `XboxGames` on local drives and matches `MicrosoftGame.config` to the registered package. For a custom library, select the game's `Content` folder with **4**. To check automatic detection without starting the game, run `.\DoomPascal.exe --xbox --check`.
+Windows can register DOOM on one drive and store the game on another. If the registered path contains no game files, DoomPascal checks `XboxGames` on local drives and matches `MicrosoftGame.config` to the registered package. For a custom library, select the game's `Content` folder with **Browse…**. To check automatic detection without starting the game, run `.\DoomPascal.exe --xbox --check`.
 
-DoomPascal checks the package registered to your Windows account without reading the protected EXE. Windows handles the launch. The game may ignore startup options. The mod still needs to place two temporary Vulkan files in the game folder. If access is denied, leave Windows permissions unchanged and share the console error in Issues. Gameplay on this edition is unconfirmed.
+DoomPascal checks the package registered to your Windows account without reading the protected EXE. Windows handles the launch. The game may ignore startup options. The mod still needs to place two temporary Vulkan files in the game folder. If access is denied, leave Windows permissions unchanged and share the error message in Issues. Gameplay on this edition is unconfirmed.
 
 ### Checks, recovery and removal
 

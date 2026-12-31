@@ -1,4 +1,4 @@
-"""DoomPascal 0.6.1 console launcher for Windows."""
+"""DoomPascal 0.6.2 launcher for Windows."""
 import argparse
 import ctypes
 import msvcrt
@@ -70,6 +70,7 @@ ERRORS = {
 
 
 def report(event, *counts):
+    if event=='vk_log':return
     if event=='off':
         print(text('RT OFF | Experimental. RT passes are skipped. Lighting may be missing.',
                    'RT OFF | Эксперимент. Проходы трассировки пропускаются. Может отсутствовать освещение.'),flush=True)
@@ -296,4 +297,8 @@ def main():
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    if len(sys.argv)==1:
+        import desktop
+        desktop.start(sys.modules[__name__])
+    else:
+        raise SystemExit(main())

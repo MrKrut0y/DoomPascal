@@ -126,6 +126,9 @@ static bool testGPU(VkPhysicalDevice gpu){
     return info.eligible();
 #endif
 }
+#ifdef NATIVE_OFF
+#include "rx5000.hpp"
+#endif
 static bool has(const VkExtensionProperties *items,uint32_t n,const char *name){
     for(uint32_t i=0;i<n;i++) if(!strcmp(items[i].extensionName,name)) return true;
     return false;
@@ -149,10 +152,12 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
         // The RT Off device never enables micromaps. If the game sees the
         // extension it requires vkGetMicromapBuildSizesEXT at startup (#3).
         auto first=list.begin(),last=first+n;
-        auto end=std::remove_if(first,last,[](const VkExtensionProperties& e){
+        const bool rx=capture() && rx5000::active(gpu);
+        auto end=std::remove_if(first,last,[rx](const VkExtensionProperties& e){
+            if(rx && rx5000::hidden(e.extensionName))return true;
             return lab::micromapExtension(e.extensionName);
         });
-        if(end!=last)record("RT Off: hid %u micromap extensions",unsigned(last-end));
+        if(end!=last)record("RT Off: hid %u optional extensions",unsigned(last-end));
         n=uint32_t(end-first);
 #endif
 #ifdef AMD_RASTER
@@ -357,6 +362,9 @@ void trace_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2* info,VkQueue* 
     vkGetDeviceQueue2(d,info,q);
 }
 void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
+#ifdef NATIVE_OFF
+    rx5000::release(d);
+#endif
     pascal_vrs::release(d);
     gpustats::release(d,VK_NULL_HANDLE);
     if(queues::usesMarker(queues::mode()))return DirectQueues::release(d,a);
@@ -395,9 +403,17 @@ VkResult trace_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice gpu,const c
     }else record("enum error=%d",r);
     return r;
 }
-void trace_vkGetPhysicalDeviceProperties(VkPhysicalDevice g,VkPhysicalDeviceProperties *p){vkGetPhysicalDeviceProperties(g,p);props(*p);}
+void trace_vkGetPhysicalDeviceProperties(VkPhysicalDevice g,VkPhysicalDeviceProperties *p){vkGetPhysicalDeviceProperties(g,p);props(*p);
+#ifdef NATIVE_OFF
+    rx5000::properties(g,*p);
+#endif
+}
 #ifdef AMD_RASTER
-void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);if(testGPU(g))lab::features(p->pNext);props(p->properties);chain(p->pNext);}
+void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);if(testGPU(g))lab::features(p->pNext);props(p->properties);chain(p->pNext);
+#ifdef NATIVE_OFF
+    rx5000::properties(g,p->properties);
+#endif
+}
 #else
 void trace_vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDeviceProperties2 *p){vkGetPhysicalDeviceProperties2(g,p);props(p->properties);chain(p->pNext);}
 #endif
@@ -423,6 +439,13 @@ void trace_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice g,VkPhysicalDeviceFeatu
 }
 void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,VkFormatProperties2 *p){
     vkGetPhysicalDeviceFormatProperties2(g,fmt,p);
+#ifdef NATIVE_OFF
+    // RX 5000 RT Off handles the acceleration structure queries locally.
+    if(fmt==VK_FORMAT_R16G16B16A16_UNORM && rx5000::active(g)){
+        rx5000::format(*p,capture());
+        record("rx5000 fmt91 adjusted=1 game=%d",int(capture()));
+    }
+#endif
     if(fmt==91)record("fmt91 buffer=%08x",p->formatProperties.bufferFeatures);
 }
 VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out){
@@ -522,6 +545,10 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
         record("RT OFF disabled KHR AS, RT pipeline, Ray Query and NV reorder");
     }
 #endif
+#ifdef NATIVE_OFF
+    const bool rx=capture() && rx5000::active(g);
+    if(rx)rx5000::prepare(g,local);
+#endif
     auto r=vkCreateDevice(g,&local,a,out);
     if(r==VK_SUCCESS && capture() && testGPU(g)){
         auto caps=compat::inspect(g,vkGetPhysicalDeviceProperties,vkEnumerateDeviceExtensionProperties,
@@ -532,6 +559,10 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
 #ifdef AMD_RASTER
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g,&properties);
+#ifdef NATIVE_OFF
+        if(rx)rx5000::configure(*out,local);
+        else
+#endif
         graphics_trace::configure(*out,properties);
 #endif
     }
@@ -736,6 +767,9 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     if(!real)return nullptr;
 #define WRAP(x) if(!strcmp(name,#x))return (PFN_vkVoidFunction)trace_##x
 #ifdef AMD_RASTER
+#ifdef NATIVE_OFF
+    if(!strcmp(name,"vkGetPhysicalDeviceFormatProperties2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceFormatProperties2;
+#endif
     if(!strcmp(name,"vkGetPhysicalDeviceProperties2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceProperties2;
     if(!strcmp(name,"vkGetPhysicalDeviceFeatures2KHR"))return (PFN_vkVoidFunction)trace_vkGetPhysicalDeviceFeatures2;
 #endif
@@ -778,6 +812,9 @@ PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
     if(capture()){
+#ifdef NATIVE_OFF
+        fn=rx5000::resolve(d,n,fn);
+#endif
         fn=pascal_vrs::resolve(d,n,fn);
         if(fn && d && d==pascal_vrs::fixedDevice.load() && !strcmp(n,"vkDestroyDevice"))
             return (PFN_vkVoidFunction)trace_vkDestroyDevice;

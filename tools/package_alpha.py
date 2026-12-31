@@ -47,18 +47,21 @@ for name,path in {
 for name in ('README.md','README.ru.md','ALPHA.md'):
     copy(name,dist/name)
 (dist/'evidence').mkdir(exist_ok=True)
-copy('evidence/gameplay.png',dist/'evidence/gameplay.png')
+images=['evidence/gameplay.png','evidence/launcher-en.png','evidence/launcher-ru.png']
+for image in images:
+    copy(image,dist/image)
 assets=['off-native.dll','off-native.sha256','amd.dll','amd.sha256','vk13.txt','native.dll','native.sha256','vkcheck.exe','loader-exports.txt','proxy.dll','proxy.sha256','loader.sha256']+['spvtools/spirv-'+n+'.exe' for n in ('dis','as','val')]
 bundle=[]
 for rel in assets:
     bundle+=['--add-data',str(core/rel)+';'+str(Path(rel).parent)]
 assert (core/'proxy.dll').stat().st_size<3000000
-run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console',
+run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console','--hide-console','hide-early',
+    '--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.',
     '--name','DoomPascal','--distpath',dist,'--specpath','.',
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 # Package only the reviewed files, even on a rebuild in a used directory.
 from zipfile import ZipFile,ZIP_DEFLATED
-archive=Path('DoomPascal-0.6.1.zip')
+archive=Path('DoomPascal-0.6.2.zip')
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     z.write('tools/updates.py','DoomPascal/linux/updates.py')
     for name in ('doompascal.py','worker.py','notice.py','game_folder.py'):
@@ -69,7 +72,7 @@ with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     linux=b/'linux/libDoomPascal.so'
     assert linux.read_bytes()[:6]==b'\x7fELF\x02\x01'
     z.write(linux,'DoomPascal/linux/layer/libDoomPascal.so')
-    for name in ['DoomPascal.exe','README.md','README.ru.md','ALPHA.md','evidence/gameplay.png']:
+    for name in ['DoomPascal.exe','README.md','README.ru.md','ALPHA.md',*images]:
         z.write(dist/name,'DoomPascal/'+name)
     for name in ('Python','PyInstaller','SPIRV-Tools','SPIRV-Headers','Vulkan-Headers','Apache-2.0','MIT'):
         z.write(licenses/(name+'.txt'),'DoomPascal/licenses/'+name+'.txt')

@@ -121,6 +121,7 @@ def test(folder):
         result=json.loads(raw)
         assert result['graphics_pipelines']['started']==0
         trace=result['vulkan_startup']
+        assert trace['device_commands']['rx5000_format91']
         assert not trace['first_present'] and not trace['truncated']
         assert trace['incomplete_count']==1 and trace['incomplete'][0]['api']=='vkGetSwapchainImagesKHR'
         assert trace['recent'][-1]['api']=='vkCreateSwapchainKHR' and trace['recent'][-1]['result']==0

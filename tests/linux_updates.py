@@ -23,7 +23,7 @@ class TestLinuxUpdates(unittest.TestCase):
         env=patch.dict(os.environ,dict(XDG_CONFIG_HOME=tmp.name,LANG='C.UTF-8'),clear=True)
         env.start()
         self.addCleanup(env.stop)
-        self.url='https://github.com/MrKrut0y/DoomPascal/releases/tag/v0.6.1'
+        self.url='https://github.com/MrKrut0y/DoomPascal/releases/tag/v0.6.3'
 
     def test_no_checks_for_probes(self):
         with patch.object(n,'start') as start,patch.object(dp,'scan',return_value=[]), \
@@ -48,7 +48,7 @@ class TestLinuxUpdates(unittest.TestCase):
             n.start(dp.VERSION)
 
     def test_manual(self):
-        with patch.object(n.updates,'fetch',side_effect=['v0.6.1','v0.5.0',TimeoutError]), \
+        with patch.object(n.updates,'fetch',side_effect=['v0.6.3','v0.5.0',TimeoutError]), \
              patch.object(n.subprocess,'run') as run,contextlib.redirect_stdout(io.StringIO()) as out, \
              contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(dp.run(['--check-updates']),0)
@@ -63,24 +63,24 @@ class TestLinuxUpdates(unittest.TestCase):
             with self.subTest(result=result),patch.object(n.shutil,'which',return_value='/bin/notify-send'), \
                  patch.object(n.subprocess,'run') as run,contextlib.redirect_stderr(io.StringIO()):
                 run.return_value=subprocess.CompletedProcess([],0,stdout=result)
-                n.notify('v0.6.1')
+                n.notify('v0.6.3')
                 self.assertIn('--action=open=Open release',run.call_args_list[0].args[0])
                 if result=='open\n':
                     self.assertEqual(run.call_args.args[0],['xdg-open',self.url])
                 else:
                     self.assertEqual(run.call_count,1)
-            self.assertRaises(ValueError,n.notify,'v0.6.1/anything')
+            self.assertRaises(ValueError,n.notify,'v0.6.3/anything')
 
     def test_no_notifications(self):
         with patch.object(n.shutil,'which',return_value=None),patch.object(n.subprocess,'run') as run, \
              contextlib.redirect_stderr(io.StringIO()) as out:
-            n.notify('v0.6.1')
+            n.notify('v0.6.3')
             self.assertIn(self.url,out.getvalue())
             run.assert_not_called()
         with patch.object(n.shutil,'which',return_value='/bin/notify-send'), \
              patch.object(n.subprocess,'run') as run,contextlib.redirect_stderr(io.StringIO()):
             run.return_value=subprocess.CompletedProcess([],1,stdout='')
-            n.notify('v0.6.1')
+            n.notify('v0.6.3')
             self.assertEqual(run.call_count,2)
             self.assertEqual(run.call_args.args[0][0],'/bin/notify-send')
             self.assertNotIn('--action',str(run.call_args.args[0]))

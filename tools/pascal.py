@@ -229,6 +229,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
     last=0
     start=time.monotonic()
     total=cached=errors=0
+    log_sent=False
     next_snapshot=30
     announced=False
     notify('waiting')
@@ -271,6 +272,11 @@ def pump(launch,notify,hits,loaded,setup,stats):
                 notify('running',total+warm,cached+warm,errors)
             if now-last>1:
                 last=now
+                if not log_sent:
+                    pid,tick=stats.graphics_log()
+                    if pid and tick:
+                        notify('vk_log',pid,tick)
+                        log_sent=True
                 running=game_running(child,now-start)
                 if running is None:
                     active=False
@@ -290,6 +296,8 @@ def pump(launch,notify,hits,loaded,setup,stats):
                                 session_seconds=round(now-start,3))
                     report['shader_pass']=('rt_off_native' if tr.keep_fp16 else 'rt_off') if tr.raster else 'base'
                     report['profile']=stats.finish()
+                    if child is not None and isinstance(child.poll(),int):
+                        report['direct_exit']='0x%08X'%(child.returncode & 0xffffffff)
                     if tr.raster:
                         report['phase']='finished'
                         report['skipped']=stats.off_counts()
@@ -302,7 +310,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         pipeline_trace.report(*stats.graphics_log(),startup=devices)
                         report['device_commands']=devices.get('device_commands',{})
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-061.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-062.json'),payload)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
@@ -331,7 +339,13 @@ def native_session(launch,notify,baseline):
         child=launch()
         active=False
         samples=[]
+        log_sent=False
         while True:
+            if not log_sent:
+                pid,tick=stats.graphics_log()
+                if pid and tick:
+                    notify('vk_log',pid,tick)
+                    log_sent=True
             elapsed=time.monotonic()-start
             samples.append([round(elapsed,3),stats.presents()])
             running=game_running(child,elapsed)
@@ -344,9 +358,11 @@ def native_session(launch,notify,baseline):
                 summary=stats.finish()
                 report=dict(version=gpucheck.VERSION,mode=name,profile=summary,
                             elapsed_seconds_and_present_count=samples)
+                if child is not None and isinstance(child.poll(),int):
+                    report['direct_exit']='0x%08X'%(child.returncode & 0xffffffff)
                 data=json.dumps(report,indent=2).encode()
                 atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-061.json',data)
+                atomic(HOME/'evidence/last-session-062.json',data)
                 notify('rt_done',summary,baseline)
                 return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:

@@ -19,20 +19,30 @@ void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice, VkPhysicalDevice
 }
 VkResult VKAPI_CALL vkEnumerateDeviceExtensionProperties(VkPhysicalDevice,const char*,uint32_t* n,VkExtensionProperties* out){
     if(out){
-        assert(*n>=2);
+        assert(*n>=3);
         strcpy(out[0].extensionName,"VK_KHR_pipeline_library");
         strcpy(out[1].extensionName,"VK_KHR_swapchain");
+        strcpy(out[2].extensionName,"VK_AMD_gcn_shader");
     }
-    *n=2;return VK_SUCCESS;
+    *n=3;return VK_SUCCESS;
+}
+void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice,VkFormat,VkFormatProperties2 *p){
+    p->formatProperties.bufferFeatures=VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT;
+    static_cast<VkFormatProperties3*>(p->pNext)->bufferFeatures=VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
 }
 void VKAPI_CALL vkGetPhysicalDeviceFeatures2(VkPhysicalDevice,VkPhysicalDeviceFeatures2* f){
     auto v=static_cast<VkPhysicalDeviceVulkan12Features*>(f->pNext);
+    if(v->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES){
+        static_cast<VkPhysicalDeviceVulkan13Features*>(f->pNext)->synchronization2=VK_TRUE;
+        return;
+    }
     assert(v->sType==VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
     v->shaderFloat16=v->bufferDeviceAddress=VK_TRUE;
 }
 VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice,const VkDeviceCreateInfo* ci,const VkAllocationCallbacks*,VkDevice* d){
     auto v=static_cast<const VkPhysicalDeviceVulkan12Features*>(ci->pNext);
-    assert(v->shaderFloat16 && !v->pNext);
+    assert(v->shaderFloat16 && v->pNext);
+    assert(static_cast<const VkPhysicalDeviceVulkan13Features*>(v->pNext)->synchronization2);
     assert(ci->enabledExtensionCount==1 && !strcmp(ci->ppEnabledExtensionNames[0],"VK_KHR_swapchain"));
     *d=(VkDevice)2;return VK_SUCCESS;
 }
@@ -57,14 +67,42 @@ int main(int argc,char** argv){
     VkExtensionProperties list[12]{};uint32_t count=12;
     assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS);
     assert(!has(list,count,"VK_NV_mesh_shader"));
+    assert(!has(list,count,"VK_AMD_gcn_shader") && has(list,count,"VK_KHR_swapchain"));
+    VkPhysicalDeviceProperties props{};
+    trace_vkGetPhysicalDeviceProperties(gpu,&props);
+    assert(props.vendorID==0 && props.deviceID==device);
+    VkFormatProperties3 ext{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
+    VkFormatProperties2 fmt{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2,&ext};
+    auto khr=(PFN_vkGetPhysicalDeviceFormatProperties2)redirect("vkGetPhysicalDeviceFormatProperties2KHR",
+                (PFN_vkVoidFunction)vkGetPhysicalDeviceFormatProperties2);
+    assert(khr==trace_vkGetPhysicalDeviceFormatProperties2);
+    khr(gpu,VK_FORMAT_R16G16B16A16_UNORM,&fmt);
+    assert(fmt.formatProperties.bufferFeatures==(VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT |
+           VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR));
+    assert(ext.bufferFeatures==(VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT |
+           VK_FORMAT_FEATURE_2_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR));
+    khr(gpu,VK_FORMAT_R16G16B16A16_SFLOAT,&fmt);
+    assert(fmt.formatProperties.bufferFeatures==VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT);
+    auto id=device;
+    for(auto other:{0x15e7,0x67df,0x73bf}){
+        device=other;
+        khr(gpu,VK_FORMAT_R16G16B16A16_UNORM,&fmt);
+        assert(fmt.formatProperties.bufferFeatures==VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT);
+        assert(ext.bufferFeatures==VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT);
+        trace_vkGetPhysicalDeviceProperties(gpu,&props);
+        assert(props.vendorID==0x1002);
+    }
+    device=id;
+    VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     VkPhysicalDeviceVulkan12Features v{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
-    v.shaderFloat16=VK_TRUE;
+    v.shaderFloat16=VK_TRUE;v.pNext=&v13;
     VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&v};
     const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query"};
     ci.enabledExtensionCount=2;ci.ppEnabledExtensionNames=names;
     VkDevice d{};
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
-    assert(v.shaderFloat16 && ci.enabledExtensionCount==2);
+    assert(v.shaderFloat16 && ci.enabledExtensionCount==2 && !v13.synchronization2);
+    assert(rx5000::syncDevice.load()==d);
     auto get=(PFN_vkGetSwapchainImagesKHR)trace_vkGetDeviceProcAddr(d,"vkGetSwapchainImagesKHR");
     assert(get && !trace_vkGetDeviceProcAddr(d,"vkCreateImage"));
     VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};

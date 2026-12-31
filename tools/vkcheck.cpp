@@ -64,6 +64,17 @@ int main(){
         if(c.nativeOff() || c.pascalOff())std::puts("rt_off_available=1");
         if(c.rx5000Off())std::puts("rx5000_fp16=1");
         if(c.queried)std::printf("fragment_shading_rate_ext=%u\n",unsigned(c.shadingRate));
+        if(c.queried && p.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU){
+            auto memory=(PFN_vkGetPhysicalDeviceMemoryProperties)get(instance,"vkGetPhysicalDeviceMemoryProperties");
+            if(memory){
+                VkPhysicalDeviceMemoryProperties props{};
+                memory(cards[n],&props);
+                VkDeviceSize total=0;
+                for(uint32_t i=0;i<props.memoryHeapCount;i++)
+                    if(props.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)total+=props.memoryHeaps[i].size;
+                if(total)std::printf("vram_mib=%llu\n",(unsigned long long)(total>>20));
+            }
+        }
         candidate|=c.eligible() || c.native() || c.raster();
     }
     stage("vkDestroyInstance");

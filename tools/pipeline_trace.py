@@ -108,9 +108,19 @@ class Startup:
         self.missing = {}
         self.vrs = dict(fallback_returned=False,default_called=False,other_called=False)
         self.more_missing = False
+        self.out_of_date = self.recreated = 0
+        self.awaiting_swapchain = self.rx_format = False
 
     def read(self, stream):
         for line in stream:
+            if line.strip()=='present result=-1000001004':
+                self.out_of_date+=1
+                self.awaiting_swapchain=True
+            elif self.awaiting_swapchain and line.startswith('swapchain ') and ' result=0 ' in line:
+                self.recreated+=1
+                self.awaiting_swapchain=False
+            elif line.startswith('rx5000 fmt91 adjusted=1 game=1'):
+                self.rx_format=True
             if line.startswith('device missing '):
                 name=line[15:].strip()
                 if re.fullmatch(r'vk[A-Za-z0-9_]{1,100}',name):
@@ -170,21 +180,29 @@ class Startup:
 
     def finish(self):
         return dict(calls=self.calls, first_present=self.presented, truncated=self.limited,
-                    device_commands=dict(unresolved=self.missing,more_unresolved=self.more_missing,fragment_shading_rate=self.vrs),
+                    device_commands=dict(out_of_date=self.out_of_date,recreated=self.recreated,
+                        rx5000_format91=self.rx_format,unresolved=self.missing,more_unresolved=self.more_missing,fragment_shading_rate=self.vrs),
                     shader_conversions=dict(created=self.finished,failed=self.failed,
                         pending_count=len(self.conversions),pending=list(self.conversions.values())[-8:]),
                     incomplete_count=len(self.pending), incomplete=list(self.pending.values())[-8:],
                     recent=list(self.recent), last_errors=list(self.errors), malformed_lines=self.malformed)
 
 
+def log_path(pid, tick):
+    if type(pid) is not int or type(tick) is not int or not (0 < pid < 2**32 and 0 < tick < 2**64):
+        return None
+    root = ctypes.create_unicode_buffer(261)
+    if 0 < ctypes.windll.kernel32.GetTempPathW(len(root), root) < len(root):
+        return Path(root.value) / f'doom-vk-{pid}-{tick}.log'
+
+
 def report(pid, tick, startup=None):
     if not pid or not tick:
         return {'status': 'no_graphics_log'}
     try:
-        root = ctypes.create_unicode_buffer(261)
-        if not 0 < ctypes.windll.kernel32.GetTempPathW(len(root), root) < len(root):
+        path = log_path(pid,tick)
+        if path is None:
             return {'status': 'temp_unavailable'}
-        path = Path(root.value) / f'doom-vk-{pid}-{tick}.log'
         if path.is_symlink() or not path.is_file():
             return {'status': 'log_unavailable'}
         with path.open('r', encoding='ascii', errors='replace') as stream:
