@@ -2,16 +2,57 @@
 #include "vector_apply.hpp"
 
 namespace cpu_lab {
-// Bounded VEX.128 work between two FMA instructions. No stores, branches,
+// Bounded SSE / VEX.128 work between two FMA instructions. No stores, branches,
 // integer flag changes or speculative reads while decoding.
 struct GapOp {
     enum Type {move,aligned_move,shuffle,permute,xor_bits,and_bits,or_bits,broadcast,mul,add,sub,
-               unpack_lo,unpack_hi,blend,low_high,high_low} type{};
+               unpack_lo,unpack_hi,blend,low_high,high_low,and_not,scalar_move} type{};
     Op operand{};
     unsigned size{};
+    bool legacy=false;
 };
+inline bool decode_sse(const unsigned char* p,size_t n,GapOp& g) noexcept {
+    if(n<3)return false;
+    // Only F3 MOVSS and unprefixed packed single-precision operations.
+    unsigned i=0;
+    const bool scalar=p[i]==0xf3;
+    if(scalar)++i;
+    const unsigned rex=(p[i]&0xf0)==0x40?p[i++]:0;
+    if(n<i+3 || p[i]!=0x0f)return false;
+    const unsigned code=p[i+1],m=p[i+2];
+    auto& o=g.operand;
+    o={};o.memory=m<192;o.bytes=16;
+    const unsigned b=(rex&1)*8,x=(rex&2)*4;
+    o.dst=o.lhs=((m>>3)&7)|((rex&4)*2);
+    o.rhs=(m&7)|b;
+    if(scalar){
+        if(code!=0x10)return false;
+        g.type=GapOp::scalar_move;o.bytes=4;
+    }else switch(code){
+        case 0x10:g.type=GapOp::move;break;
+        case 0x28:g.type=GapOp::aligned_move;break;
+        case 0x12:if(o.memory)return false;g.type=GapOp::high_low;break;
+        case 0x16:if(o.memory)return false;g.type=GapOp::low_high;break;
+        case 0x14:g.type=GapOp::unpack_lo;break;
+        case 0x15:g.type=GapOp::unpack_hi;break;
+        case 0x54:g.type=GapOp::and_bits;break;
+        case 0x55:g.type=GapOp::and_not;break;
+        case 0x56:g.type=GapOp::or_bits;break;
+        case 0x57:g.type=GapOp::xor_bits;break;
+        case 0x58:g.type=GapOp::add;break;
+        case 0x59:g.type=GapOp::mul;break;
+        case 0x5c:g.type=GapOp::sub;break;
+        case 0xc6:g.type=GapOp::shuffle;break;
+        default:return false;
+    }
+    if(!address_tail(p,unsigned(n>15?15:n),o,i+3,m>>6,m&7,b,x,code==0xc6))return false;
+    g.size=o.size;g.legacy=true;
+    return true;
+}
 inline bool decode_gap(const unsigned char* p,size_t n,GapOp& g) noexcept {
-    if(n<4 || (p[0]!=0xc4 && p[0]!=0xc5))return false;
+    if(n<3)return false;
+    if(p[0]!=0xc4 && p[0]!=0xc5)return decode_sse(p,n,g);
+    g.legacy=false;
     const unsigned ext=p[0]==0xc4;
     if(n<4+ext)return false;
     const unsigned vex=p[1+ext],map=ext?p[1]&31:1,pp=vex&3;
@@ -49,7 +90,7 @@ inline bool decode_gap(const unsigned char* p,size_t n,GapOp& g) noexcept {
         default:return false;
         }
     }else return false;
-    if(!address_tail(p,unsigned(n>15?15:n),o,ext,m>>6,m&7,b,x,imm))return false;
+    if(!address_tail(p,unsigned(n>15?15:n),o,4+ext,m>>6,m&7,b,x,imm))return false;
     g.size=o.size;
     return true;
 }
@@ -60,7 +101,9 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g) noexcept {
     std::memcpy(x,regs+o.lhs,16);
     if(o.memory){
         auto addr=address(c,o);
-        if(g.type==GapOp::aligned_move && (addr&15))return false;
+        const bool aligned=g.type==GapOp::aligned_move ||
+            (g.legacy && g.type!=GapOp::move && g.type!=GapOp::scalar_move);
+        if(aligned && (addr&15))return false;
         if(!readOperand(addr,y,o.bytes))return false;
     }else std::memcpy(y,regs+o.rhs,16);
     if(g.type==GapOp::mul || g.type==GapOp::add || g.type==GapOp::sub){
@@ -80,6 +123,7 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g) noexcept {
         auto index=(o.imm>>(2*i))&3;
         switch(g.type){
             case GapOp::move:case GapOp::aligned_move:out[i]=y[i];break;
+            case GapOp::scalar_move:out[i]=i && !o.memory?x[i]:y[i];break;
             case GapOp::unpack_lo:out[i]=(i&1?y:x)[i/2];break;
             case GapOp::unpack_hi:out[i]=(i&1?y:x)[2+i/2];break;
             case GapOp::blend:out[i]=(o.imm&(1u<<i))?y[i]:x[i];break;
@@ -88,6 +132,7 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g) noexcept {
             case GapOp::broadcast:out[i]=y[0];break;
             case GapOp::xor_bits:out[i]=x[i]^y[i];break;
             case GapOp::and_bits:out[i]=x[i]&y[i];break;
+            case GapOp::and_not:out[i]=~x[i]&y[i];break;
             case GapOp::or_bits:out[i]=x[i]|y[i];break;
             case GapOp::shuffle:out[i]=i<2?x[index]:y[index];break;
             case GapOp::permute:out[i]=y[index];break;
@@ -95,7 +140,8 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g) noexcept {
         }
     }
     std::memcpy(regs+o.dst,out,16);
-    high[o.dst]={};
+    // Unlike VEX.128, legacy SSE leaves YMM[255:128] untouched.
+    if(!g.legacy)high[o.dst]={};
     c.Rip+=g.size;
     return true;
 }

@@ -16,7 +16,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<286Q")
+CPU=struct.Struct("<287Q")
 FILL_REASONS=('inserted','split_inserted','already_present','changed','busy','full','ineligible','boundary')
 kernel=ctypes.WinDLL('kernel32')
 user=ctypes.WinDLL('user32')
@@ -105,6 +105,7 @@ class Session:
                     unsupported=unknown,missing_context_or_operand=invalid,
                     unknown_instruction_windows=samples,
                     exception_calls=calls,avoided_fma_exceptions=extra,
+                    fma_links_across_sse=result[286],
                     handler_samples=sampled,mean_sampled_handler_us=mean,
                     mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
                     samples_over_100us=slow,decode_cache=fast,
@@ -131,17 +132,17 @@ class Session:
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
                       recent_samples=self.history,slow_present_windows=self.slow,
                       recent_windows=self.intervals)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-7.json'
+        dest=queue.parent.parent/'evidence'/'cpu-lab-8.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 7 report could not be saved.',flush=True)
+            if final:print('CPU Lab 8 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 7',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 8',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
@@ -156,7 +157,7 @@ class Session:
         if not present:return
         cpu=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
         activity,focus=game_activity(cpu[285])
-        now=(elapsed,present,cpu[20],cpu[24],cpu[21],activity,cpu[276:284],cpu[274],cpu[284])
+        now=(elapsed,present,cpu[20],cpu[24],cpu[21],activity,cpu[276:284],cpu[274],cpu[284],cpu[286])
         if self.window is not None:
             previous=self.window
             dt=elapsed-previous[0]
@@ -168,6 +169,7 @@ class Session:
                 fills={k:v-old for k,v,old in zip(FILL_REASONS,now[6],previous[6]) if v>old}
                 row=dict(end_seconds=round(elapsed,3),seconds=round(dt,3),
                          presents=count,exceptions=now[2]-previous[2],
+                         fma_links_across_sse=now[9]-previous[9],
                          hits=now[3]-previous[3],avoided=now[4]-previous[4],
                          avoided_avx2=now[7]-previous[7],split_hits=now[8]-previous[8],
                          cache_fills=fills,game_cpu_cores=cores,foreground=focus,

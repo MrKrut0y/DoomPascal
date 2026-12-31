@@ -1,5 +1,5 @@
 #pragma once
-// CPU Lab 7. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 8. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
@@ -12,8 +12,8 @@ namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
     peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples,
-    fill_base, split_hits=fill_base+8, process_id, field_count };
-static_assert(unsigned(Fill::boundary)==7 && field_count==286);
+    fill_base, split_hits=fill_base+8, process_id, legacy_links, field_count };
+static_assert(unsigned(Fill::boundary)==7 && field_count==287);
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline LONG64 stamp() noexcept {
@@ -33,7 +33,7 @@ struct Sample {
     }
 };
 // Only reuse the AVX state pointer during this one exception.
-struct ChainState { M128A* high=nullptr; };
+struct ChainState { M128A* high=nullptr; unsigned sse_links=0; };
 inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* chain=nullptr) noexcept {
     constexpr DWORD basic=CONTEXT_INTEGER|CONTEXT_CONTROL;
     if ((c.ContextFlags&basic)!=basic || o.kind==Kind::invalid) return false;
@@ -161,15 +161,15 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
         auto p=reinterpret_cast<const unsigned char*>(c.Rip);
         Op next{};
         unsigned skip=0;
-        bool memory=false;
+        bool memory=false,legacy=false;
         // Consecutive FMAs dominate the samples. Skip gap setup on this path.
         if(fma_prefix(p)){
             if(!decode(p,available>15?15:unsigned(available),next) || next.kind!=Kind::fma)break;
         }else{
-            if(!chain || !chain->high || available<9 || (p[0]!=0xc4 && p[0]!=0xc5))break;
+            if(!chain || !chain->high || available<8)break;
             GapOp gap[5];
             unsigned n=0;
-            while(n<5 && available-skip>=9 && decode_gap(p+skip,available-skip,gap[n])){
+            while(n<5 && available-skip>=8 && decode_gap(p+skip,available-skip,gap[n])){
                 skip+=gap[n++].size;
             }
             if(!n || available-skip<5 || !fma_prefix(p+skip))break;
@@ -178,11 +178,13 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
             // Commit in program order. A failed load leaves RIP at the exact
             // unexecuted instruction, with prior registers already committed.
             for(unsigned i=0;i<n;++i){
+                legacy|=gap[i].legacy;
                 memory|=gap[i].operand.memory;
                 if(!run_gap(c,chain->high,gap[i]))return extra;
             }
         }
         if(!apply(c,next,sample,chain))break;
+        if(legacy)++chain->sse_links;
         if(sample && skip){
             ++sample->gaps;
             if(memory || next.memory)++sample->memory_gaps;
@@ -267,6 +269,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         }
     }
     if(extra)InterlockedExchangeAdd64(counters+batched,extra);
+    if(chain.sse_links)InterlockedExchangeAdd64(counters+legacy_links,chain.sse_links);
     InterlockedExchangeAdd64(counters+category,1+extra);
     if(hit)InterlockedIncrement64(counters+cache_hits);
     if(measure){

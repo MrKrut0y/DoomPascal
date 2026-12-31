@@ -6,14 +6,14 @@ import rtstats
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
-    dest=Path(tmp)/'evidence/cpu-lab-7.json'
+    dest=Path(tmp)/'evidence/cpu-lab-8.json'
     with rtstats.session(queue) as s:
         f=ctypes.c_int64()
         assert ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
         words=[3,5,0,0,1200,5,0,0]+[0]*12+[310,900,5,f.value//1000]
         assert len({rtstats.fma_name(i) for i in range(240)})==240
         words+=[300,f.value//2000,f.value//10000,f.value//5000,4,f.value//10000,
-                f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid()]
+                f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid(),53]
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)
@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         d=json.loads(dest.read_text())
         assert d['phase']=='running' and d['mode']=='avx_fallback'
         assert d['emulated_fma3']==1200 and d['avoided_fma_exceptions']==900
+        assert d["fma_links_across_sse"]==53
         assert d['exception_calls']==310 and d['handler_samples']==5
         assert abs(d['mean_sampled_handler_us']-200)<1 and len(d['recent_samples'])==1
         assert d['decode_cache']['hits']==300 and d['decode_cache']['hit_percent']==96.77
@@ -40,7 +41,9 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         for i in range(15):
             struct.pack_into('<Q',s.view,8,100+i*i)
             struct.pack_into('<Q',s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size+281*8,3+i)
+            struct.pack_into("<Q",s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size+286*8,53+7*i)
             s.track_window(10+i)
+        assert s.intervals[-1]["fma_links_across_sse"]==7
         assert s.intervals[-1]['cache_fills']=={'full':1}
         assert s.intervals[-1]['game_cpu_cores'] is not None
         s.track_window(25)

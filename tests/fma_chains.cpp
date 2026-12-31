@@ -38,6 +38,32 @@ static LONG CALLBACK probe(EXCEPTION_POINTERS* e){
     assert(!run_gap(c,high,gap) && c.Rip==before);
     c.Rax=uintptr_t(data);
     assert(run_gap(c,high,gap) && c.Rip==before+4);
+    // Legacy SSE never clears the high half. Distinguish MOVSS reg and mem.
+    unsigned char scalar[]={0xf3,0x45,0x0f,0x10,0xc1};
+    auto xmm=c.FltSave.XmmRegisters;
+    high[8].Low=123;
+    xmm[8].High=456;xmm[9].Low=42;
+    assert(decode_gap(scalar,sizeof scalar,gap) && run_gap(c,high,gap));
+    assert(high[8].Low==123 && xmm[8].High==456 && xmm[8].Low==42);
+    unsigned char load[]={0xf3,0x47,0x0f,0x10,0x44,0x8a,0x04};
+    c.R10=uintptr_t(data);c.R9=2;data[12]=27;
+    for(unsigned i=0;i<sizeof load;++i)assert(!decode_gap(load,i,gap));
+    assert(decode_gap(load,sizeof load,gap) && run_gap(c,high,gap));
+    assert(high[8].Low==123 && xmm[8].High==0 && xmm[8].Low==27);
+    unsigned char aligned_sse[]={0x0f,0x28,0x18};
+    c.Rax=uintptr_t(data+1);before=c.Rip;
+    assert(decode_gap(aligned_sse,3,gap) && !run_gap(c,high,gap) && c.Rip==before);
+    const unsigned char store[]={0x0f,0x11,0x18},branch[]={0x75,0x00,0x00};
+    assert(!decode_gap(store,3,gap) && !decode_gap(branch,3,gap));
+    const unsigned char shuffle[]={0x0f,0xc6,0xc1};
+    assert(!decode_gap(shuffle,3,gap));
+    const unsigned char tail[]={0x0f,0x28,0xc1,0x0f,0x11,0x18,0xc4,0xe2,0x59,0xb8,0xdc};
+    ChainState chain{high};
+    c.Rip=uintptr_t(tail);xmm[0].Low=1;xmm[1].Low=2;
+    assert(!adjacent(c,sizeof tail,nullptr,&chain) && c.Rip==uintptr_t(tail) && xmm[0].Low==1);
+    const unsigned char unsafe[]={0x0f,0x10,0x18,0xc4,0xe2,0x59,0xb8,0xdc};
+    c.Rip=uintptr_t(unsafe);c.Rax=0;
+    assert(!adjacent(c,sizeof unsafe,nullptr,&chain) && c.Rip==uintptr_t(unsafe) && !chain.sse_links);
     c.Rip=uintptr_t(finish);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
