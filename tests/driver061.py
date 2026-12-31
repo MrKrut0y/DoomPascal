@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     assert data['unresolved']=={'vkMissingXYZ':1} and data['fragment_shading_rate']['default_called']
     assert data['fragment_shading_rate']['fallback_returned']
     print('PASS diagnostic parser')
-    with zipfile.ZipFile(root/'DoomPascal-0.6.2.zip') as z:
+    with zipfile.ZipFile(root/'DoomPascal-0.6.3-beta.zip') as z:
         assert z.testzip() is None
         exe=root/'dist/DoomPascal/DoomPascal.exe'
         assert exe.read_bytes()==z.read('DoomPascal/DoomPascal.exe')

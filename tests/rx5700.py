@@ -11,7 +11,7 @@ def test(folder):
     queue=pascal.HOME/'build/channel-v3'
     queue.mkdir(parents=True)
     (pascal.HOME/'evidence').mkdir()
-    report=pascal.HOME/'evidence/last-session-off.json'
+    report=pascal.HOME/'evidence/last-session-063-off.json'
     exe=folder/'DOOMTheDarkAges.exe'
     shutil.copyfile(Path(os.environ['WINDIR'])/'System32/vulkan-1.dll',folder/'vulkan-1_real.dll')
     subprocess.run(['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include',

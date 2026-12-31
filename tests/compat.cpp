@@ -79,6 +79,18 @@ int main(){
         fail=true;assert(!check().rx5000Off());fail=false;
     }
     auto shared=check();
+    for(auto id:{0x67df,0x6fdf}){
+        auto polaris=shared;
+        polaris.props.deviceID=id;
+        for(auto name:{"Radeon RX 470 Graphics","RX480","AMD Radeon RX 570 Series","Radeon RX 580"}){
+            std::strcpy(polaris.props.deviceName,name);
+            assert(polaris.polarisOff());
+        }
+        for(auto name:{"AMD Radeon Pro RX 580","RX 5800","Radeon RX 590","TDC-150"}){
+            std::strcpy(polaris.props.deviceName,name);
+            assert(!polaris.polarisOff());
+        }
+    }
     std::strcpy(shared.props.deviceName,"AMD Radeon Pro 5500M");assert(!shared.rx5000Off());
     std::strcpy(shared.props.deviceName,"AMD Radeon RX 5500M");assert(shared.rx5000Off());
     shared.props.deviceID=0x731e;

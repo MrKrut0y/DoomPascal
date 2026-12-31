@@ -12,7 +12,7 @@ CARD=re.compile(r'(GPU \d{1,2}) \| ([\w ()+.,®™-]{1,110}) \| PCI ([\da-f]{4}:
 FEATURES=('RT_pipeline','AS','deferred','address','swapchain','ray_query','FP16','mesh_NV','fragment_shading_rate_ext')
 SAFE_KEYS=('loader_sha256','probe_exit','probe_gpu','probe_timeout_seconds','loader_signature','loader_signature_type','loader_exports','probe_exit_hex','gpu_count','loader_api','check_error','loader_trust','preflight','status','profile','avx2','probe_stage',
            'probe_reason','vk_result_name','vk_result','instance_error','win32_error','loader_reason',
-           'rx5000_fp16','rt_off_available','vram_mib')
+           'rx5000_fp16','polaris_off','cpu_support','rt_off_available','vram_mib')
 SESSION_KEYS=('processed','errors','preloaded','pending_requests','session_seconds','requests','memory_hits',
               'file_hits','present','present_errors','modified','modules','query_sites','attached','failed',
               'successful','started','incomplete_count','rejected','out_of_date','recreated','rx5000_format91',
@@ -41,7 +41,7 @@ def parse_gpu(text):
         key,_,value=line.partition('=')
         if key=='loader_sha256' and not re.fullmatch('[a-fA-F0-9]{64}',value):continue
         if key in SAFE_KEYS and re.fullmatch(r'[A-Za-z0-9._-]{1,70}',value):
-            dest=current if key in ('status','rx5000_fp16','rt_off_available','vram_mib') else common
+            dest=current if key in ('status','rx5000_fp16','polaris_off','rt_off_available','vram_mib') else common
             dest[key]=value
     gpu=cards.get(selected,{}) if selected else next(iter(cards.values()),{})
     result=dict(common,**gpu)
@@ -113,10 +113,23 @@ def session(data):
         out['game_exit']=data['direct_exit']
     return out
 
+def clean(value,depth=0):
+    # Lab-specific counters and compact traces. No file names or arbitrary paths.
+    if depth>20:return None
+    if isinstance(value,dict):
+        return {k:clean(v,depth+1) for k,v in value.items()
+                if re.fullmatch(r'[A-Za-z0-9_ .()+:-]{1,112}',k)
+                and k.lower() not in ('path','user','username','account','email','command','cmdline','token','environment','folder')}
+    if isinstance(value,list):return [clean(v,depth+1) for v in value]
+    if isinstance(value,str):
+        return value if re.fullmatch(r'[A-Za-z0-9_ +.,()\[\];:=><#%-]{0,512}',value) else None
+    if type(value) in (int,float,bool) and -1e25<value<1e25:return value
+    return None
+
 class Run:
     def __init__(self,home,version,probe,method,intros,off):
         self.base=home/'evidence'
-        self.paths=[self.base/p for p in (probe,'last-session-off.json','last-session-062.json')]
+        self.paths=[self.base/p for p in (probe,'last-session-063-off.json','last-session-063.json','cpu-063.json','freeze-063.json')]
         self.before=list(map(stamp,self.paths))
         self.events=['preparing']
         self.log=None
@@ -133,6 +146,12 @@ class Run:
         result['_events']=self.events[:]
         if self.log:result['_log']=self.log
         files_changed=[p if stamp(p)!=old else None for p,old in zip(self.paths,self.before)]
+        for key,path in zip(('_cpu','_freeze'),files_changed[3:]):
+            if not path or path.is_symlink():continue
+            try:
+                with path.open('rb') as f:sample=clean(json.loads(f.read(4_000_000)))
+                if isinstance(sample,dict):result[key]=sample
+            except (OSError,ValueError,TypeError,RecursionError):pass
         if files_changed[0]:
             result.update(read_gpu(files_changed[0]))
             path=files_changed[1] if result.get('profile') in ('rt_off','rt_off_native') else files_changed[2]
@@ -150,22 +169,49 @@ class Run:
 
 def remember(home,data):
     # Store only the filtered snapshot. Never recover an arbitrary previous session log.
-    dest=home/'evidence/last-report-062.json'
+    dest=home/'evidence/last-report-063.json'
     try:
         temp=dest.with_suffix('.tmp')
         temp.write_text(json.dumps(data,ensure_ascii=False),encoding='utf8')
         temp.replace(dest)
     except OSError:pass
 
-def previous(home,version):
+def interrupted(home,version):
+    # A reset can end both game and launcher before the final report is saved.
+    # Keep only matching samples, never mix the previous game's Vulkan log into them.
+    folder=home/'evidence'
+    path=folder/'freeze-063.json'
     try:
-        with (home/'evidence/last-report-062.json').open('rb') as f:
+        old=stamp(folder/'last-report-063.json')
+        if path.is_symlink() or (old and path.stat().st_mtime_ns<=old[0]):return None
+        with path.open('rb') as f:sample=clean(json.loads(f.read(4_000_000)))
+        if sample.get('version')!=version or sample.get('finished') is not False:return None
+        start=sample.get('session_start_ns')
+        if type(start)!=int or not 0<start<=path.stat().st_mtime_ns:return None
+        out=dict(version=version,launched=datetime.fromtimestamp(start/1e9).strftime('%Y-%m-%d %H:%M'),
+                 diagnostics=True,result='interrupted',_freeze=sample)
+    except (OSError,ValueError,TypeError,AttributeError,RecursionError,OverflowError):return None
+    try:
+        cpu=folder/'cpu-063.json'
+        if not cpu.is_symlink():
+            with cpu.open('rb') as f:row=clean(json.loads(f.read(4_000_000)))
+            if row.get('session_start_ns')==start:out['_cpu']=row
+    except (OSError,ValueError,TypeError,AttributeError,RecursionError):pass
+    return out
+
+def previous(home,version):
+    recovered=interrupted(home,version)
+    if recovered:return recovered
+    try:
+        with (home/'evidence/last-report-063.json').open('rb') as f:
             data=json.loads(f.read(4_000_000))
         if not isinstance(data,dict) or data.get('version')!=version:return None
         if data.get('method') not in ('Steam','Direct','Xbox'):return None
         if not re.fullmatch(r'\d{4}-\d\d-\d\d \d\d:\d\d',str(data.get('launched'))):return None
         out=numeric(data)
-        for k in ('skip_intros','requested_rt_off'):
+        for key in ('_cpu','_freeze'):
+            if isinstance(data.get(key),dict):out[key]=clean(data[key])
+        for k in ('skip_intros','requested_rt_off','diagnostics','cpu_auto','polaris','fg_guard'):
             if type(data.get(k)) is bool:out[k]=data[k]
         ram=data.get('ram_gib')
         if type(ram) in (int,float) and 0<ram<10**6:out['ram_gib']=ram
@@ -188,6 +234,13 @@ def previous(home,version):
 
 def summary(d):
     rows=[]
+    if d.get('result')=='interrupted':rows.append('Recovered partial diagnostics after interruption')
+    if d.get('cpu_test'):rows.append('CPU test '+str(d['cpu_test']))
+    if d.get('_cpu'):rows.append('CPU mode '+str(d['_cpu'].get('mode','unknown')))
+    if d.get('_freeze'):
+        loss=d['_freeze'].get('device_lost')
+        rows.append('Extended diagnostics enabled')
+        if isinstance(loss,dict) and loss.get('code')==-4:rows.append('VK_ERROR_DEVICE_LOST '+str(loss.get('first_api','')))
     def line(*fields):
         parts=[f'{label}: {d[k]}' for k,label in fields if k in d]
         if parts:rows.append(' | '.join(parts))

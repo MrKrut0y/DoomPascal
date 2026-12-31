@@ -49,15 +49,26 @@ for mode in selected:
         native={'vkGetInstanceProcAddr','vkGetDeviceProcAddr','vkCreateDevice','vkDestroyDevice',
                 'vkCreateShaderModule','vkQueuePresentKHR'}
         assert native<=set(allvk)
+        import startup_registry
+        registry=headers.parent/'registry/vk.xml'
+        startup_registry.generate(registry,out/'native_calls.inc',native)
+        startup_registry.generate(registry,out/'pascal_calls.inc',wrapped)
+        portable_lines=(out/'proxy.def').read_text().splitlines()
+        for i,line in enumerate(portable_lines):
+            name=line.split('=')[0]
+            if name in startup_registry.COMMANDS:
+                portable_lines[i]=f'{name}=startup_{name} @{allvk[name]}'
+        (out/'pascal.def').write_text(chr(10).join(portable_lines)+chr(10))
         lines=['LIBRARY "vulkan-1.dll"','EXPORTS']
         for name,ordinal in allvk.items():
             target='trace_'+name if name in native else f'"vulkan-1_real".{name}'
+            if name in startup_registry.COMMANDS:target="startup_"+name
             lines.append(f'{name}={target} @{ordinal}')
         (out/'native.def').write_text(chr(10).join(lines)+chr(10))
         run('g++',*flags,'-s','-shared','src/native_rt.cpp',out/'native.def',out/'libreal.a','-o',out/'native.dll')
         assert exports(out/'native.dll')==allvk
         for sym in pefile.PE(str(out/'native.dll')).DIRECTORY_ENTRY_EXPORT.symbols:
-            if sym.name.decode() not in native:assert sym.forwarder==b'vulkan-1_real.'+sym.name
+            if sym.name.decode() not in native|startup_registry.COMMANDS:assert sym.forwarder==b'vulkan-1_real.'+sym.name
         # Dedicated RT Off proxy. The pinned game imports only Vulkan 1.3 loader symbols.
         subset={n:allvk[n] for n in Path('tools/vk13.txt').read_text().splitlines()}
         amd_wrapped=wrapped | set('vkCmdBindDescriptorSets vkCmdPushConstants vkCreatePipelineLayout vkCreateDescriptorSetLayout vkCreateDescriptorPool vkUpdateDescriptorSets vkCreateBuffer vkCmdPipelineBarrier2 vkCmdPipelineBarrier vkCmdWriteTimestamp vkCmdWriteTimestamp2 vkCreateQueryPool vkDestroyQueryPool vkGetQueryPoolResults vkCmdCopyQueryPoolResults'.split())
@@ -83,6 +94,11 @@ for mode in selected:
                 else:assert sym.forwarder is None
         amd_build('amd.dll')
         amd_build('off-native.dll','-DNATIVE_OFF=1')
+        names=[line.split('(',1)[1].split(',',1)[0] for line in (out/'startup.inc').read_text().splitlines()]
+        names.append('vkQueueSubmit2KHR')
+        assert len(names)<80
+        Path('tools/freeze_apis.py').write_text('NAMES='+repr(names)+'\n',encoding='ascii',newline='\n')
+        run('g++',*flags,'-s','tests/freeze_probe.cpp','-o',out/'freeze_probe.exe')
         if '--lab-check' in sys.argv:
             run(sys.executable,'tests/amd_fixture.py')
             amd_build('lab-test.dll','-DAMD_LAB_FIXTURE=1')
@@ -102,11 +118,11 @@ for mode in selected:
     folder.mkdir(exist_ok=True)
     dll=folder/'vulkan-1.dll'
     config='collect' if mode in ['replay','live','portable'] else mode
-    run('g++',*flags,'-shared',f'-DLAUNCHER_TEST={int(config!="observe")}',f'-DCAPTURE={int(config in modes[2:])}',f'-DPIPELINE_TEST={int(config in modes[3:])}',f'-DMESH_CHECK={int(config in modes[4:])}',f'-DCOLLECT={int(config=="collect")}',*extra,'src/proxy.cpp',out/'proxy.def',out/'libreal.a','-o',dll)
+    run('g++',*flags,'-shared',f'-DLAUNCHER_TEST={int(config!="observe")}',f'-DCAPTURE={int(config in modes[2:])}',f'-DPIPELINE_TEST={int(config in modes[3:])}',f'-DMESH_CHECK={int(config in modes[4:])}',f'-DCOLLECT={int(config=="collect")}',*extra,'src/proxy.cpp',out/('pascal.def' if mode=='portable' else 'proxy.def'),out/'libreal.a','-o',dll)
     assert exports(dll)==allvk
     p=pefile.PE(str(dll))
     for s in p.DIRECTORY_ENTRY_EXPORT.symbols:
-        if s.name.decode() not in wrapped: assert s.forwarder==b'vulkan-1_real.'+s.name
+        if s.name.decode() not in wrapped and (mode!='portable' or s.name.decode() not in startup_registry.COMMANDS): assert s.forwarder==b'vulkan-1_real.'+s.name
     print(mode,len(allvk),'exports',sha(dll),[d.dll.decode() for d in p.DIRECTORY_ENTRY_IMPORT])
     shutil.copyfile(loader,folder/'vulkan-1_real.dll')
 run('g++',*flags,'tests/probe.cpp','-o',out/'probe.exe')

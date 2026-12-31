@@ -24,10 +24,10 @@ class Report(unittest.TestCase):
         self.addCleanup(env.stop)
         self.evidence=self.home/'evidence'
         self.evidence.mkdir()
-        self.probe=self.evidence/'gpu-check-062.txt'
-        self.session=self.evidence/'last-session-off.json'
-        self.session.write_text('{"version":"0.6.2","processed":555}')
-        self.run1=r.Run(self.home,'0.6.2',self.probe.name,'Steam',False,True)
+        self.probe=self.evidence/'gpu-check-063.txt'
+        self.session=self.evidence/'last-session-063-off.json'
+        self.session.write_text('{"version":"0.6.3-beta","processed":555}')
+        self.run1=r.Run(self.home,'0.6.3-beta',self.probe.name,'Steam',False,True)
         self.probe.write_text('GPU 0 | NVIDIA GeForce GTX 1080 Ti | PCI 10de:1b06 | Vulkan 1.4.312 | driver 2442362880 (582.78)\n'
             'RT_pipeline=1 AS=1 deferred=1 address=1 swapchain=1 ray_query=0 FP16=0 mesh_NV=0\n'
             'selected=GPU 0\nprofile=rt_off\npreflight=candidate\nsteam=PrivateName\n'
@@ -39,13 +39,32 @@ class Report(unittest.TestCase):
                              'gfx end id=1 tid=4 phase=driver result=-8 us=109\n')
         (self.home/'doom-vk-901-221.log').write_text('present result=-999\n')
 
+    def test_interruption(self):
+        import time
+        start=time.time_ns()-1000000000
+        cpu=self.evidence/'cpu-063.json'
+        freeze=self.evidence/'freeze-063.json'
+        freeze.write_text(json.dumps(dict(version='0.6.3-beta',finished=False,session_start_ns=start,device_lost=dict(code=-4),user='PrivateName')))
+        cpu.write_text(json.dumps(dict(session_start_ns=start-1)))
+        d=r.previous(self.home,'0.6.3-beta')
+        self.assertNotIn('_cpu',d)
+        self.assertNotIn('user',d['_freeze'])
+        cpu.write_text(json.dumps(dict(session_start_ns=start)))
+        parts=unpack(r.previous(self.home,'0.6.3-beta'))
+        self.assertIn('cpu.json',parts)
+        self.assertIn('freeze.json',parts)
+        self.assertIn('VK_ERROR_DEVICE_LOST',parts['system.txt'])
+        self.assertIsNone(r.previous(self.home,'0.6.1'))
+        freeze.write_text(json.dumps(dict(version='0.6.3-beta',finished=True,session_start_ns=start)))
+        self.assertIsNone(r.previous(self.home,'0.6.3-beta'))
+
     def test_isolation(self):
         initial=unpack(self.run1.collect('in progress'))
         self.assertEqual(json.loads(initial['last-session.json']),dict(status='unavailable'))
         self.assertIn('No Vulkan log',initial['doom-vk.log'])
         self.run1.record('vk_log',(321,456))
         self.run1.record('running',(45,21,0))
-        data=dict(version='0.6.2',processed=81,phase='startup',profile=dict(present=0),
+        data=dict(version='0.6.3-beta',processed=81,phase='startup',profile=dict(present=0),
                   game_folder='PrivateName',graphics_pipelines=dict(incomplete_count=1,
                   incomplete=[dict(id=4,phase='driver',items=[dict(index=1,stages=[
                       dict(stage='vertex',final='0123abcd',entry='PrivateName')])])]),
@@ -58,7 +77,7 @@ class Report(unittest.TestCase):
         r.remember(self.home,current)
         self.probe.write_text('preflight=blocked')
         self.session.write_text('{"processed":9999}')
-        restored=r.previous(self.home,'0.6.2')
+        restored=r.previous(self.home,'0.6.3-beta')
         self.assertEqual(current,restored)
         parts=unpack(restored)
         text='\n'.join(parts.values())
@@ -86,7 +105,7 @@ class Report(unittest.TestCase):
         self.assertEqual(files.error_code(RuntimeError('Direct launch ended early. PrivateName')),'direct_early_exit')
 
     def test_system_only(self):
-        data={'version':'0.6.2',**r.hardware(),**r.read_gpu(self.probe)}
+        data={'version':'0.6.3-beta',**r.hardware(),**r.read_gpu(self.probe)}
         parts=unpack(data)
         self.assertEqual(len(parts),5)
         self.assertIn('582.78',parts['system.txt'])

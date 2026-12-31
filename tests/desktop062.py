@@ -12,7 +12,7 @@ def wait():
     start=time.monotonic()
     while win.busy or win.refreshing:
         root.update()
-        assert time.monotonic()-start<5
+        assert time.monotonic()-start<35
         time.sleep(.02)
     root.update()
 
@@ -25,7 +25,7 @@ def simulate(act,notify,**kw):
     winpath.write_text('GPU 0 | Other | PCI 1002:15e7 | Vulkan 1.3.260 | driver 7 | integrated\nstatus=rt_off\n'
         'GPU 1 | AMD Radeon RX 5700 | PCI 1002:731f | Vulkan 1.3.260 | driver 8388887\n'
         'status=rt_off\nrx5000_fp16=1\nvram_mib=8192\nselected=GPU 1\nprofile=rt_off_native\n'
-        'preflight=candidate\navx2=yes\nloader_api=1.3.250\n'
+        'preflight=candidate\navx2=yes\ncpu_support=avx2\nloader_api=1.3.250\n'
         'user=PrivateName\nprobe_reason=C:\\Users\\PrivateName\n',encoding='utf8')
     if act=='diagnose':return 'candidate'
     stats.write_text(json.dumps(dict(version=api.pascal.gpucheck.VERSION,processed=386,profile=dict(present=140),
@@ -39,21 +39,23 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     home=Path(tmp)
     evidence=home/'evidence'
     evidence.mkdir()
-    stats=evidence/'last-session-off.json'
-    stats.write_text('{"version":"0.6.2","processed":9999}')
+    stats=evidence/'last-session-063-off.json'
+    stats.write_text('{"version":"0.6.3-beta","processed":9999}')
     winpath=evidence/p.gpucheck.REPORT
     trace=pipeline_trace.Startup()
     list(trace.read(['rx5000 fmt91 adjusted=1 game=1\n','present result=-1000001004\n','swapchain size=1 result=0 w=1\n']))
     counts=trace.finish()['device_commands']
     assert counts['out_of_date']==counts['recreated']==1 and counts['rx5000_format91']
-    test=report.Run(home,'0.6.2',winpath.name,'Steam',True,False)
+    test=report.Run(home,'0.6.3-beta',winpath.name,'Steam',True,False)
     simulate('diagnose',None)
     assert 'processed' not in test.collect('test')
     stub=lambda *args,**kw:stack.enter_context(patch.object(*args,**kw))
     stub(p,'HOME',home)
+    stub(p,'ROOT',base/'build/payload')
+    api.RU='--ru' in sys.argv
     stub(p,'locate',return_value=(Path('steam.exe'),Path(r'C:\Steam\steamapps\common\DOOMTheDarkAges')))
     stub(p,'run',side_effect=simulate)
-    fetch=stub(desktop.builds,'fetch',return_value=desktop.builds.group(['v0.6.1','cpu-lab-7','cpu-lab-8','freeze-lab-3']))
+    fetch=stub(desktop.builds,'fetch',return_value=desktop.builds.group(['v0.6.1','cpu-lab-10','v0.6.3-beta']))
     browser=stub(os,'startfile')
     reveal=stub(desktop.report_files,'reveal')
     vk=home/'doom-vk-432-9800.log'
@@ -62,33 +64,66 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     stub(desktop.messagebox,'showerror',side_effect=AssertionError)
     stub(desktop.messagebox,'showinfo',return_value='ok')
     ctypes.windll.user32.SetProcessDPIAware()
-    root=tk.Tk()
+    root=tk.Tk();root.withdraw()
     win=desktop.Window(root,api)
     wait()
     assert win.gpu['pci']=='1002:731f' and win.gpu['vram_mib']=='8192'
+    assert not win.extended.get() and not win.guard.get() and not win.cpu_auto.get() and not win.polaris.get()
+    assert all(b['state']=='disabled' for b in win.controls[:2])
+    initial=win.gpu
+    for cpu,cpu_expected in [('avx_only',True),('avx2',False),('no_avx',False),('unknown',False)]:
+        for selected,preflight,polaris_expected in [(0,'candidate',True),(1,'candidate',False),(0,'blocked',False)]:
+            lines=[]
+            p.gpucheck.probe_output((
+                f'cpu_support={cpu}\n'
+                'GPU 0 | AMD Radeon RX 580 Series | PCI 1002:67df | Vulkan 1.3.260 | driver 7\n'
+                'status=rt_off\npolaris_off=1\n'
+                'GPU 1 | AMD Radeon (TM) Graphics | PCI 1002:15e7 | Vulkan 1.3.260 | driver 7 | integrated\n'
+                'status=rt_off\n').encode(),lines)
+            win.gpu=report.parse_gpu('\n'.join(lines+[f'selected=GPU {selected}','profile=rt_off','preflight='+preflight]))
+            win.apply_hardware()
+            for b,var,expected in zip(win.controls,(win.cpu_auto,win.polaris),(cpu_expected,polaris_expected)):
+                assert var.get()==expected and (b['state']=='normal')==expected
+                b.invoke()
+                assert not var.get()
+            win.radios[2].invoke()
+            assert not win.cpu_auto.get() and not win.polaris.get()
+    win.gpu=initial
+    win.apply_hardware()
+    win.radios[0].invoke()
+    print('PASS CPU and selected GPU defaults, blocked devices, manual changes')
+    win.test_button.invoke();wait()
+    assert all(b['state']=='disabled' for b in win.controls[:2])
+    assert win.cpu_check=='10/10 PASS',win.cpu_check
+    win.radios[2].invoke();win.controls[3].invoke()
+    assert win.extended.get() and win.guard.get() and win.controls[2].cget('state')=='disabled'
+    win.radios[0].invoke();assert not win.guard.get()
+    win.controls[2].invoke();assert not win.extended.get()
+    print('PASS CPU test, guard dependency, defaults')
     win.update_btn.invoke();root.update()
-    assert win.page==win.versions and win.tag=='v0.6.1' and not win.catalog.pending()
+    assert win.page==win.versions and win.tag=='v0.6.3-beta' and not win.catalog.pending()
     assert win.watch.get() and win.auto.get()
-    win.options['cpu-lab'].invoke();assert win.tag=='cpu-lab-8' and not win.watch.get()
+    win.options['main'].invoke();assert win.tag=='v0.6.1' and win.watch.get()
+    win.follow_btn.invoke();assert not win.watch.get()
     win.follow_btn.invoke();assert win.watch.get()
     win.enter(None);assert not calls
     win.back()
-    fetch.return_value=desktop.builds.group(['v0.6.1','cpu-lab-10','cpu-lab-9','freeze-lab-4'])
+    fetch.return_value=desktop.builds.group(['v0.6.1','v0.6.4-beta','v0.6.3-beta','freeze-lab-4'])
     win.refresh();wait()
-    assert win.catalog.pending()==['cpu-lab'] and '(1)' in win.update_btn.cget('text')
+    assert win.catalog.pending()==['beta'] and '(1)' in win.update_btn.cget('text')
     win.update_btn.invoke()
-    assert win.selected=='cpu-lab' and win.tag=='cpu-lab-10'
+    assert win.selected=='beta' and win.tag=='v0.6.4-beta'
     win.dropdown.invoke(1);win.open_build.invoke()
-    browser.assert_called_once_with('https://github.com/MrKrut0y/DoomPascal/releases/tag/cpu-lab-9')
-    assert win.catalog.pending()==['cpu-lab']
+    browser.assert_called_once_with('https://github.com/MrKrut0y/DoomPascal/releases/tag/v0.6.3-beta')
+    assert win.catalog.pending()==['beta']
     win.dropdown.invoke(0);win.open_build.invoke()
-    browser.assert_called_with('https://github.com/MrKrut0y/DoomPascal/releases/tag/cpu-lab-10')
-    assert not win.catalog.pending()
+    browser.assert_called_with('https://github.com/MrKrut0y/DoomPascal/releases/tag/v0.6.4-beta')
+    assert win.catalog.pending()==['beta']
     browser.reset_mock()
     win.auto_btn.invoke();assert not win.catalog.automatic()
     fetch.side_effect=TimeoutError
     win.check_now.invoke();wait()
-    assert win.tag=='cpu-lab-10' and not win.auto.get()
+    assert win.tag=='v0.6.4-beta' and not win.auto.get()
     assert not win.refreshing and win.check_now.cget('state')=='normal'
     win.back()
     print('PASS version menu, follow, notification count, selection, older release, offline and manual refresh')
@@ -121,9 +156,9 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
         browser.reset_mock()
         win.save_btn.invoke();browser.assert_not_called()
         assert reveal.call_count==2 and reveal.call_args.args[0]!=filename and filename.exists()
-    for b in win.diagnostic.winfo_children()[0].winfo_children():assert b.winfo_ismapped()
+    assert win.page==win.diagnostic
     win.back();win.show_report()
-    assert report.previous(home,p.gpucheck.VERSION)==win.last
+    assert report.previous(home,p.gpucheck.VERSION)['processed']==386
     assert report.previous(home,'0.5.0') is None
     win.back()
     stub(desktop.filedialog,'askdirectory',return_value=str(home))

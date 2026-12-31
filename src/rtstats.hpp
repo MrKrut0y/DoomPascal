@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include "cpu_lab.hpp"
 // Match tools/rtstats.py. The RT experiment is opt-in and separate from profiling.
 namespace rtstats {
 enum Counter { attached, present, errors, trace, points, indirect, blas, blasUpdate,
@@ -12,7 +13,12 @@ enum Counter { attached, present, errors, trace, points, indirect, blas, blasUpd
                gpuGraphicsCalls, gpuComputeCalls, gpuTraceCalls, gpuTlasCalls, gpuBlasCalls, gpuMixedCalls, gpuComputeEligible, count };
 constexpr unsigned shaderRows=1024,shaderWords=4;
 // Append PID and log creation tick after the existing profiling region.
-constexpr unsigned logWords=2;
+constexpr unsigned logWords=2, labWords=904, guardWords=18, lossWords=8+64*6;
+constexpr unsigned cpuOffset=count+4+shaderRows*shaderWords+logWords;
+constexpr unsigned freezeOffset=cpuOffset+cpu_lab::field_count;
+constexpr unsigned totalWords=freezeOffset+labWords+guardWords+lossWords;
+constexpr LONG64 disableCpu=256, diagnostics=512, experimentalPolaris=1024;
+static_assert(cpu_lab::field_count==297);
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
 struct View {
     volatile LONG64* data=nullptr;
@@ -36,13 +42,22 @@ struct View {
         }
         HANDLE m=OpenFileMappingW(FILE_MAP_WRITE,FALSE,tag);
         if(!m)return;
-        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,(count+4+shaderRows*shaderWords+logWords)*sizeof(LONG64)));
+        data=static_cast<LONG64*>(MapViewOfFile(m,FILE_MAP_WRITE,0,0,totalWords*sizeof(LONG64)));
         CloseHandle(m);
-        if(data)InterlockedIncrement64(data+attached);
+        if(data){
+            InterlockedIncrement64(data+attached);
+            if(!(data[count+3]&disableCpu))cpu_lab::start(data+cpuOffset);
+        }
     }
-    ~View(){if(data)UnmapViewOfFile(const_cast<LONG64*>(data));}
+    ~View(){
+        if(data){
+            cpu_lab::stop();
+            UnmapViewOfFile(const_cast<LONG64*>(data));
+        }
+    }
 };
 inline volatile LONG64* counters(){static View map;return map.data;}
+inline bool option(LONG64 bit){auto p=counters();return p && (p[count+3]&bit);}
 inline bool experiment(){
     auto ptr=counters();
     return ptr && (ptr[count+3]&1)!=0;
@@ -51,8 +66,33 @@ inline bool detailed(){
     auto ptr=counters();
     return ptr && ptr[count+1]==1;
 }
+// Intervals between calls to present, including menu/loading time. Never use
+// these counters as a substitute for the engine's simulation clock.
+inline void record_interval(volatile LONG64* cpu,LONG64 dt,LONG64 hz) noexcept {
+    if(hz<=0 || dt<=0 || dt*20<hz)return;
+    InterlockedIncrement64(cpu+cpu_lab::present_gaps_50);
+    if(dt*10>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_100);
+    if(dt*4>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_250);
+    if(dt*2>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_500);
+    if(dt>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_1000);
+    InterlockedExchangeAdd64(cpu+cpu_lab::gap_ticks,dt);
+}
 inline void add(Counter index,LONG64 value=1){
-    if(auto ptr=counters())InterlockedExchangeAdd64(ptr+index,value);
+    if(auto ptr=counters()){
+        if(index==present){
+            static std::atomic<LONG64> previous{};
+            static const auto hz=[](){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);return f.QuadPart;}();
+            const auto now=cpu_lab::stamp();
+            auto last=previous.load(std::memory_order_relaxed);
+            while(now>last){
+                if(previous.compare_exchange_weak(last,now,std::memory_order_relaxed)){
+                    if(last)record_interval(ptr+count+4+shaderRows*shaderWords+logWords,now-last,hz);
+                    break;
+                }
+            }
+        }
+        InterlockedExchangeAdd64(ptr+index,value);
+    }
 }
 inline bool preferBuild(){
     auto ptr=counters();

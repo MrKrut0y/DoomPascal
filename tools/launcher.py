@@ -1,4 +1,5 @@
-"""DoomPascal 0.6.2 launcher for Windows."""
+"""DoomPascal 0.6.3 Beta launcher for Windows."""
+import subprocess
 import argparse
 import ctypes
 import msvcrt
@@ -37,6 +38,9 @@ MESSAGES = {
 }
 
 ERRORS = {
+    'Existing FSR backup. Disable the FSR guard.': 'Уже есть резервная копия FSR. Отключите защиту FSR.',
+    'Unverified FidelityFX version. Disable the FSR guard.': 'Неизвестная версия FidelityFX. Отключите защиту FSR.',
+    'FSR guard requires RT Off.': 'Защита FSR доступна только в режиме RT Off.',
     xbox.MISSING: 'Не найдена соответствующая установка Xbox / Microsoft Store. Войдите в приложение Xbox и проверьте установку DOOM.',
     xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 4) или проверьте установку в Xbox.',
     xbox.CHANGED: 'Пакет Xbox изменился во время подготовки. Перезапустите DoomPascal.',
@@ -226,7 +230,20 @@ def main():
                          help=text('Disable update checks until re-enabled','Отключить проверку обновлений'))
     actions.add_argument('--enable-updates',action='store_true',
                          help=text('Enable update checks in the menu','Включить проверку обновлений в меню'))
+    parser.add_argument('--diagnostics',action='store_true',help='Collect extended performance diagnostics')
+    parser.add_argument('--no-cpu-fallback',action='store_true')
+    parser.add_argument('--no-polaris',action='store_true')
+    parser.add_argument('--fsr-guard',action='store_true',help='Experimental FSR guard with --rt-off')
+    actions.add_argument('--cpu-test',action='store_true')
+    parser.add_argument('--time-reference',type=int)
     args = parser.parse_args()
+    if args.cpu_test:
+        if len(sys.argv)!=2:parser.error('--cpu-test must be used alone')
+        return subprocess.run([str(pascal.ROOT/'cpu-test.exe')],cwd=pascal.ROOT).returncode
+    if args.time_reference is not None:
+        if not 1<=args.time_reference<=3600:parser.error('Reference must be between 1 and 3600 seconds')
+        pascal.rtstats.reference_seconds=args.time_reference
+        args.diagnostics=True
     if args.disable_updates or args.enable_updates:
         if len(sys.argv)!=2:
             parser.error('Update settings must be used alone')
@@ -264,6 +281,8 @@ def main():
     elif args.direct or args.steam or args.xbox:
         options['mode']='xbox' if args.xbox else 'direct' if args.direct else 'steam'
     if action=='play':
+        options.update(fg_guard=args.fsr_guard,diagnostics=args.diagnostics,
+                       cpu_auto=not args.no_cpu_fallback,polaris=not args.no_polaris)
         options['confirm']=confirm_build
         print(text('Keep this console open until the game exits and the original files are restored.',
                    'Не закрывайте консоль до выхода из игры и восстановления файлов.'), flush=True)
@@ -301,4 +320,5 @@ if __name__ == '__main__':
         import desktop
         desktop.start(sys.modules[__name__])
     else:
+        if sys.argv[1:]==['--console']:sys.argv.pop()
         raise SystemExit(main())
