@@ -1,6 +1,9 @@
 """Shared memory layout defined by src/rtstats.hpp. The native path uses a separate mode word."""
 import mmap, secrets, struct, json, time, ctypes
 from pathlib import Path
+from game_time import Comparison, timing_delta
+
+reference_seconds=None
 from contextlib import contextmanager
 
 FIELDS = ('attached','present','present_errors','trace','launch_points','trace_indirect',
@@ -16,7 +19,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<287Q")
+CPU=struct.Struct("<294Q")
 FILL_REASONS=('inserted','split_inserted','already_present','changed','busy','full','ineligible','boundary')
 kernel=ctypes.WinDLL('kernel32')
 user=ctypes.WinDLL('user32')
@@ -64,6 +67,10 @@ class Session:
         self.started=time.monotonic()
         self.history=[]
         self.window=None
+        self.comparison=Comparison(reference_seconds)
+        self.stalls=[]
+        self.foreground_seconds=0.0
+        self.active_stall_seconds=0.0
         self.slow=[]
         self.intervals=[]
         self.low_mb=None
@@ -105,7 +112,8 @@ class Session:
                     unsupported=unknown,missing_context_or_operand=invalid,
                     unknown_instruction_windows=samples,
                     exception_calls=calls,avoided_fma_exceptions=extra,
-                    fma_links_across_sse=result[286],
+                    fma_links_across_sse=result[286],sampled_chain_replays=result[287],
+                    present_gaps_ms=dict(zip(('ge50','ge100','ge250','ge500','ge1000'),result[288:293])),
                     handler_samples=sampled,mean_sampled_handler_us=mean,
                     mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
                     samples_over_100us=slow,decode_cache=fast,
@@ -131,18 +139,22 @@ class Session:
         self.history=self.history[-60:]
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
                       recent_samples=self.history,slow_present_windows=self.slow,
-                      recent_windows=self.intervals)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-8.json'
+                      recent_windows=self.intervals,
+                      game_time=self.comparison.report(),
+                      pacing=dict(foreground_seconds=round(self.foreground_seconds,3),
+                                  no_present_with_emulation_seconds=round(self.active_stall_seconds,3),
+                                  worst_foreground_windows=self.stalls))
+        dest=queue.parent.parent/'evidence'/'cpu-lab-9.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 8 report could not be saved.',flush=True)
+            if final:print('CPU Lab 9 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 8',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 9',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
@@ -157,7 +169,8 @@ class Session:
         if not present:return
         cpu=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
         activity,focus=game_activity(cpu[285])
-        now=(elapsed,present,cpu[20],cpu[24],cpu[21],activity,cpu[276:284],cpu[274],cpu[284],cpu[286])
+        self.comparison.poll(elapsed,focus)
+        now=(elapsed,present,cpu[20],cpu[24],cpu[21],activity,cpu[276:284],cpu[274],cpu[284],cpu[286],cpu,focus)
         if self.window is not None:
             previous=self.window
             dt=elapsed-previous[0]
@@ -174,6 +187,15 @@ class Session:
                          avoided_avx2=now[7]-previous[7],split_hits=now[8]-previous[8],
                          cache_fills=fills,game_cpu_cores=cores,foreground=focus,
                          available_ram_mb=available_mb())
+                row.update(timing_delta(previous[10],cpu,dt,self.frequency))
+                row['presents_per_second']=round(count/dt,2)
+                if focus is True and previous[11] is True and activity and previous[5] and activity[0]==previous[5][0]:
+                    self.foreground_seconds+=dt
+                    if not count and row['exceptions']>0:self.active_stall_seconds+=dt
+                    if not count or row['present_gaps_ms']['ge100']:
+                        self.stalls.append(row)
+                        self.stalls.sort(key=lambda w:(w['presents_per_second'],-w['long_interval_seconds'] if w['long_interval_seconds'] else 0,-w['end_seconds']))
+                        del self.stalls[12:]
                 self.intervals.append(row)
                 self.intervals=self.intervals[-120:]
                 self.slow.append(row)
@@ -217,5 +239,6 @@ def session(queue,native=False,baseline=False):
             current=Session(view)
             yield current
         finally:
+            if current is not None:current.comparison.close()
             locator.unlink(missing_ok=True)
             if current is not None:current.save_cpu(queue,final=True)

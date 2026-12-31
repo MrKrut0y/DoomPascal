@@ -223,10 +223,19 @@ def main():
                          help=text('Disable update checks until re-enabled','Отключить проверку обновлений'))
     actions.add_argument('--enable-updates',action='store_true',
                          help=text('Enable update checks in the menu','Включить проверку обновлений в меню'))
+    parser.add_argument('--time-reference',type=float,metavar='SECONDS',
+                        help=text('Use Ctrl+F10 twice to time a known event in the game',
+                                  'Дважды нажмите Ctrl+F10 для замера события известной длительности'))
     args = parser.parse_args()
+    if args.time_reference is not None:
+        if not 1<=args.time_reference<=3600 or any((args.cpu_test,args.diagnose,args.restore,args.check,args.enable_updates,args.disable_updates)):
+            parser.error('--time-reference requires play and a reference duration of 1 to 3600 seconds')
+        pascal.rtstats.reference_seconds=args.time_reference
+        print(text('Wait until gameplay. Press Ctrl+F10 at the beginning and end of the reference event.',
+                   'Дождитесь загрузки уровня. Нажмите Ctrl+F10 в начале и конце контрольного события.'),flush=True)
     if args.cpu_test:
         if len(sys.argv)!=2:parser.error('--cpu-test must be used alone')
-        print('DoomPascal CPU Lab 8 | Windows x64 | AVX2 + FMA3',flush=True)
+        print('DoomPascal CPU Lab 9 | Windows x64 | AVX2 + FMA3',flush=True)
         return subprocess.run([str(pascal.ROOT/'cpu-test.exe')],cwd=pascal.ROOT).returncode
     if args.disable_updates or args.enable_updates:
         if len(sys.argv)!=2:
@@ -249,8 +258,9 @@ def main():
     if args.restore and args.no_intro:
         parser.error('--restore must be used alone')
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal CPU Lab 8 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
-    interactive=not sys.argv[1:] and sys.stdin.isatty()
+    print('DoomPascal CPU Lab 9 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
+    interactive=(not sys.argv[1:] or (args.time_reference is not None and
+                 not any((args.game_dir,args.steam,args.direct,args.xbox,args.no_intro,args.rt_off,args.rt_baseline)))) and sys.stdin.isatty()
     options={}
     if interactive:
         try:

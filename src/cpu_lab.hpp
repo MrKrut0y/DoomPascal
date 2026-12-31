@@ -1,5 +1,5 @@
 #pragma once
-// CPU Lab 8. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 9. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
@@ -12,8 +12,8 @@ namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
     peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples,
-    fill_base, split_hits=fill_base+8, process_id, legacy_links, field_count };
-static_assert(unsigned(Fill::boundary)==7 && field_count==287);
+    fill_base, split_hits=fill_base+8, process_id, legacy_links, plan_samples, present_gaps_50, present_gaps_100, present_gaps_250, present_gaps_500, present_gaps_1000, gap_ticks, field_count };
+static_assert(unsigned(Fill::boundary)==7 && field_count==294);
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline LONG64 stamp() noexcept {
@@ -23,7 +23,7 @@ inline LONG64 stamp() noexcept {
 }
 struct Sample {
     LONG64 reads=0,math=0;
-    unsigned count=0,packed=0,gaps=0,memory_gaps=0;
+    unsigned plans=0,count=0,packed=0,gaps=0,memory_gaps=0;
     unsigned char forms[16];
     void record(const Op& o) noexcept {
         // 3 operand orders, 10 opcodes, float/double, register/memory, XMM/YMM.
@@ -153,37 +153,75 @@ inline bool fma_prefix(const unsigned char* p) noexcept {
     return p[0]==0xc4 && (p[1]&31)==2 && (p[2]&3)==1 &&
            p[3]>=0x96 && p[3]<=0xbf && (p[3]&15)>=6;
 }
+}
+#include "fma_plan.hpp"
+namespace cpu_lab {
 inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
-                         ChainState* chain=nullptr) noexcept {
+                         ChainState* chain=nullptr, bool eligible=false) noexcept {
     if(!batch_fma || !may_group(c))return 0;
     unsigned extra=0;
+    const auto start=uintptr_t(c.Rip);
+    Plan* writer=nullptr;
+    // Cache only after a validated RX site hit. Never look beyond its page.
+    if(eligible && chain && chain->high && available>=5 && available<=page_left(start) && image){
+        if(auto plan=find_plan(start,image,available,writer))return replay(c,*chain,sample,*plan);
+        if(writer){
+            writer->size=writer->used=0;
+            writer->owner=image;
+            std::memcpy(writer->bytes,reinterpret_cast<const void*>(start),
+                        available<sizeof(writer->bytes)?available:sizeof(writer->bytes));
+        }
+    }
     while(extra<15 && available>=5){
         auto p=reinterpret_cast<const unsigned char*>(c.Rip);
         Op next{};
-        unsigned skip=0;
+        unsigned skip=0,n=0;
+        GapOp gap[5];
         bool memory=false,legacy=false;
         // Consecutive FMAs dominate the samples. Skip gap setup on this path.
         if(fma_prefix(p)){
             if(!decode(p,available>15?15:unsigned(available),next) || next.kind!=Kind::fma)break;
         }else{
             if(!chain || !chain->high || available<8)break;
-            GapOp gap[5];
-            unsigned n=0;
             while(n<5 && available-skip>=8 && decode_gap(p+skip,available-skip,gap[n])){
                 skip+=gap[n++].size;
             }
             if(!n || available-skip<5 || !fma_prefix(p+skip))break;
             auto left=available-skip;
             if(!decode(p+skip,left>15?15:unsigned(left),next) || next.kind!=Kind::fma)break;
+        }
+        if(writer){
+            unsigned len=skip+next.size;
+            if(writer->size+len>sizeof(writer->bytes) || writer->used+n>20 ||
+               std::memcmp(writer->bytes+writer->size,p,len)){
+                writer->key.store(0,std::memory_order_release);
+                writer=nullptr;
+            }else{
+                writer->step[extra]={next,writer->used,n,false,false};
+                for(unsigned j=0;j<n;++j)writer->gap[writer->used++]=gap[j];
+                writer->size+=len;
+            }
+        }
+        if(n){
             // Commit in program order. A failed load leaves RIP at the exact
             // unexecuted instruction, with prior registers already committed.
             for(unsigned i=0;i<n;++i){
                 legacy|=gap[i].legacy;
                 memory|=gap[i].operand.memory;
-                if(!run_gap(c,chain->high,gap[i]))return extra;
+                if(!run_gap(c,chain->high,gap[i],sample?&sample->reads:nullptr)){
+                    if(writer)writer->key.store(0,std::memory_order_release);
+                    return extra;
+                }
             }
         }
-        if(!apply(c,next,sample,chain))break;
+        if(!apply(c,next,sample,chain)){
+            if(writer)writer->key.store(0,std::memory_order_release);
+            return extra;
+        }
+        if(writer){
+            writer->step[extra].legacy=legacy;
+            writer->step[extra].memory=memory || next.memory;
+        }
         if(legacy)++chain->sse_links;
         if(sample && skip){
             ++sample->gaps;
@@ -191,6 +229,11 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
         }
         ++extra;
         available-=skip+next.size;
+    }
+    if(writer){
+        writer->steps=extra;
+        // Reserve an empty slot as a bypass for sites without a chain.
+        writer->key.store(start,std::memory_order_release);
     }
     return extra;
 }
@@ -258,7 +301,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     }
     const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
         op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
-    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample,&chain) : 0;
+    const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample,&chain,hit && op.size<page_left(uintptr_t(p))) : 0;
     if(op.kind==Kind::integer && op.width==32 && op.map==1){
         unsigned comparisons=0;
         auto more=adjacent_integer(c,left-op.size,chain,comparisons);
@@ -284,6 +327,7 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
                 InterlockedIncrement64(counters+hot_samples);
                 InterlockedExchangeAdd64(counters+hot_lookup_ticks,find_time);
             }
+            if(details.plans)InterlockedIncrement64(counters+plan_samples);
             if(details.packed)InterlockedExchangeAdd64(counters+packed_samples,details.packed);
             if(details.gaps)InterlockedExchangeAdd64(counters+gap_samples,details.gaps);
             if(details.memory_gaps)InterlockedExchangeAdd64(counters+memory_gap_samples,details.memory_gaps);

@@ -197,7 +197,7 @@ int main(){
         if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
     if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
-    static_assert(field_count==287);
+    static_assert(field_count==294);
     if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
        !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples]){
         std::puts("FAIL instruction cache or timing coverage");return 9;
@@ -277,5 +277,7 @@ int main(){
     std::puts("PASS mixed memory FMA3 and AVX2: 20480 instructions, 8192 exceptions, 12288 avoided");
     std::puts("PASS unpack and blend: 4096 extra FMA3 operations grouped, cache totals verified");
     std::puts("PASS SSE gaps: 12288 FMA3 operations, 4096 exceptions, 8192 SSE links, YMM preserved");
+    if(!stats[plan_samples])return 19;
+    std::printf("PASS verified chain replay, sampled hits=%lld\n",stats[plan_samples]);
     return 0;
 }

@@ -60,8 +60,33 @@ inline bool detailed(){
     auto ptr=counters();
     return ptr && ptr[count+1]==1;
 }
+// Intervals between calls to present, including menu/loading time. Never use
+// these counters as a substitute for the engine's simulation clock.
+inline void record_interval(volatile LONG64* cpu,LONG64 dt,LONG64 hz) noexcept {
+    if(hz<=0 || dt<=0 || dt*20<hz)return;
+    InterlockedIncrement64(cpu+cpu_lab::present_gaps_50);
+    if(dt*10>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_100);
+    if(dt*4>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_250);
+    if(dt*2>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_500);
+    if(dt>=hz)InterlockedIncrement64(cpu+cpu_lab::present_gaps_1000);
+    InterlockedExchangeAdd64(cpu+cpu_lab::gap_ticks,dt);
+}
 inline void add(Counter index,LONG64 value=1){
-    if(auto ptr=counters())InterlockedExchangeAdd64(ptr+index,value);
+    if(auto ptr=counters()){
+        if(index==present){
+            static std::atomic<LONG64> previous{};
+            static const auto hz=[](){LARGE_INTEGER f{};QueryPerformanceFrequency(&f);return f.QuadPart;}();
+            const auto now=cpu_lab::stamp();
+            auto last=previous.load(std::memory_order_relaxed);
+            while(now>last){
+                if(previous.compare_exchange_weak(last,now,std::memory_order_relaxed)){
+                    if(last)record_interval(ptr+count+4+shaderRows*shaderWords+logWords,now-last,hz);
+                    break;
+                }
+            }
+        }
+        InterlockedExchangeAdd64(ptr+index,value);
+    }
 }
 inline bool preferBuild(){
     auto ptr=counters();

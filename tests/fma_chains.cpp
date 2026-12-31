@@ -64,6 +64,26 @@ static LONG CALLBACK probe(EXCEPTION_POINTERS* e){
     const unsigned char unsafe[]={0x0f,0x10,0x18,0xc4,0xe2,0x59,0xb8,0xdc};
     c.Rip=uintptr_t(unsafe);c.Rax=0;
     assert(!adjacent(c,sizeof unsafe,nullptr,&chain) && c.Rip==uintptr_t(unsafe) && !chain.sse_links);
+    // A replay must read new data even when the code is unchanged.
+    alignas(16) unsigned char fixture[]={0x0f,0x10,0x18,0xc4,0xe2,0x59,0xb8,0xdc};
+    auto addr=uintptr_t(fixture);
+    image=GetModuleHandleW(nullptr);
+    Sample sampled;
+    xmm[4]={};
+    for(unsigned i=1;i<=2;++i){
+        c.Rax=uintptr_t(data);c.Rip=addr;
+        float value=float(i);
+        std::memcpy(data,&value,4);
+        assert(adjacent(c,sizeof fixture,&sampled,&chain,true)==1);
+        assert(!std::memcmp(xmm+3,&value,4) && c.Rip==addr+sizeof fixture);
+    }
+    assert(sampled.plans==1);
+    c.Rip=addr;c.Rax=0;
+    assert(!adjacent(c,sizeof fixture,&sampled,&chain,true) && c.Rip==addr && sampled.plans==2);
+    c.Rax=uintptr_t(data);
+    assert(!adjacent(c,7,&sampled,&chain,true) && c.Rip==addr);
+    fixture[3]=0x90;
+    assert(!adjacent(c,sizeof fixture,&sampled,&chain,true) && c.Rip==addr && sampled.plans==2);
     c.Rip=uintptr_t(finish);
     return EXCEPTION_CONTINUE_EXECUTION;
 }
@@ -71,5 +91,5 @@ int main(){
     assert(detect()!=missing_avx);
     auto h=AddVectoredExceptionHandler(1,probe);
     assert(h);check_chain();RemoveVectoredExceptionHandler(h);
-    std::puts("PASS disabled, limit, boundary, truncated, non-FMA, single step and invalid operand");
+    std::puts("PASS disabled, limit, boundary, truncated, non-FMA, single step, invalid operand, replay, changed bytes and fresh data");
 }

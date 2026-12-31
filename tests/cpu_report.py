@@ -6,14 +6,14 @@ import rtstats
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
-    dest=Path(tmp)/'evidence/cpu-lab-8.json'
+    dest=Path(tmp)/'evidence/cpu-lab-9.json'
     with rtstats.session(queue) as s:
         f=ctypes.c_int64()
         assert ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
         words=[3,5,0,0,1200,5,0,0]+[0]*12+[310,900,5,f.value//1000]
         assert len({rtstats.fma_name(i) for i in range(240)})==240
         words+=[300,f.value//2000,f.value//10000,f.value//5000,4,f.value//10000,
-                f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid(),53]
+                f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid(),53]+[0]*7
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)

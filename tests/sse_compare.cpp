@@ -1,9 +1,10 @@
-// Compile this fixture twice with -I../cpu-lab7/src and -Isrc.
+// Compile this fixture twice with -I../cpu-lab8/src and -Isrc.
 // The same instruction stream is visible to both versions. If the handler
 // returns early, run the remaining SSE natively and trap at the next FMA.
 #define WIN32_LEAN_AND_MEAN
 #include "cpu_lab.hpp"
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 using namespace cpu_lab;
 extern "C" char begin_test,second_test,third_test,start1[],start2[],start3[],
@@ -59,4 +60,20 @@ int main(){
     RemoveVectoredExceptionHandler(h);
     assert(report[fmas]==12288 && !report[bad_context] && !report[unknown]);
     std::printf("PASS FMA=%lld calls=%lld grouped=%lld\n",report[fmas],report[exceptions],report[batched]);
+#ifdef CPU_BENCH
+    h=AddVectoredExceptionHandler(1,fixture);assert(h);
+    float v[16]={1,2,3,4,0,0,0,0,2,2,2,2},out[8]{};
+    for(int i=0;i<5;i++){
+        LONG64 ticks0=report[ticks],s0=report[timed],m0=report[math_ticks];
+        auto start=std::chrono::steady_clock::now();
+        for(unsigned j=0;j<60000;j++)exercise(v,out);
+        auto dt=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();
+        LARGE_INTEGER freq{};QueryPerformanceFrequency(&freq);
+        double unit=1e6/(freq.QuadPart*(report[timed]-s0));
+        assert(out[0]==(5+16*2)*17+1);
+        std::printf("us/chain %.5f handler %.5f math %.5f\n",dt/60000,
+                    (report[ticks]-ticks0)*unit,(report[math_ticks]-m0)*unit);
+    }
+    RemoveVectoredExceptionHandler(h);
+#endif
 }
