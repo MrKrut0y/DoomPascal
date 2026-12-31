@@ -34,6 +34,8 @@ def choose(key, *options):
             assert 'D  ' not in output.getvalue() and ', D ' not in output.getvalue()
         if run.called and run.call_args.args[0]=='play':
             assert run.call_args.kwargs.pop('confirm') is launcher.confirm_build
+            for name,expected in dict(fg_guard=False,diagnostics=False,cpu_auto=True,polaris=True).items():
+                assert run.call_args.kwargs.pop(name) is expected
             if not options:
                 assert run.call_args.kwargs.pop('selection')==(Path('steam.exe'), Path('Game'))
         return run.call_args
@@ -67,10 +69,11 @@ for russian in (False, True):
 assert pascal.launch_flags()==pascal.FLAGS+['+r_skipImageDiscards','1']
 assert pascal.launch_flags(True)==pascal.launch_flags()+['+com_skipIntroVideo','1']
 with tempfile.TemporaryDirectory() as tmp:
-    queue=Path(tmp)
+    queue=Path(tmp)/'build/channel-v3'
+    queue.mkdir(parents=True)
     with rtstats.session(queue) as stats:
-        assert (queue/'profile-v12').is_file()
-        assert struct.unpack_from('<4Q',stats.view,rtstats.COUNTERS.size)==(1,0,0,0)
+        assert (queue/'profile-cpu-preview').is_file()
+        assert struct.unpack_from('<4Q',stats.view,rtstats.COUNTERS.size)==(1,0,0,1024)
         assert stats.finish()['fps_limit']==0
     assert not list(queue.iterdir())
 print('PASS single menu 1/2/3/4/0, CLI, FIFO, no cap or profiling, cleanup')

@@ -37,14 +37,14 @@ def check_session():
         queue=Path(tmp)/'build/channel-v3'
         queue.mkdir(parents=True)
         with patch.object(rtstats,'game_activity',return_value=((15,60),True)),rtstats.session(queue) as s:
-            words=[0]*297
+            words=[0]*300
             words[0]=3
             struct.pack_into('<Q',s.view,8,1)
             offset=rtstats.LOG_OFFSET+rtstats.LOG_ID.size
             rtstats.CPU.pack_into(s.view,offset,*words)
             s.track_window(2)
             words[20:24]=[320000,0,5000,s.frequency//100]
-            words[287:]=[4000,2,2,1,1,0,s.frequency*3//4,222,10,3]
+            words[287:297]=[4000,2,2,1,1,0,s.frequency*3//4,222,10,3]
             rtstats.CPU.pack_into(s.view,offset,*words)
             s.track_window(3)
             row=s.intervals[-1]

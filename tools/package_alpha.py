@@ -59,7 +59,7 @@ run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--con
     '--name','DoomPascal','--distpath',dist,'--specpath','.',
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 from zipfile import ZipFile, ZIP_DEFLATED
-archive=Path('DoomPascal-0.6.3-beta.zip')
+archive=Path('DoomPascal-0.6.3-beta-cpu-preview.zip')
 images=['evidence/gameplay.png','evidence/launcher-en.png','evidence/launcher-ru.png']
 for name in ['README.md','README.ru.md','ALPHA.md',*images]:
     (dist/name).parent.mkdir(parents=True,exist_ok=True)

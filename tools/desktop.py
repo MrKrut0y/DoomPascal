@@ -46,7 +46,7 @@ class Window:
         self.mode=tk.IntVar(value=1)
         self.mode.trace_add('write',lambda *_:self.describe())
         self.scale=root.winfo_fpixels('1i')/96
-        root.title('DoomPascal '+self.version.replace('-beta',' Beta'))
+        root.title('DoomPascal '+self.version.replace('-beta',' Beta')+' | CPU Preview')
         root.configure(bg=BG)
         root.resizable(False,False)
         root.option_add('*Font','{Segoe UI} 10')

@@ -8,7 +8,7 @@ namespace cpu_lab {
 struct GapOp {
     enum Type {move,aligned_move,shuffle,permute,xor_bits,and_bits,or_bits,broadcast,mul,add,sub,
                unpack_lo,unpack_hi,blend,low_high,high_low,and_not,scalar_move,
-               dup_even,dup_odd,add_ss,mul_ss,sub_ss} type{};
+               dup_even,dup_odd,add_ss,mul_ss,sub_ss,min_ps,max_ps,sqrt_ps,div_ps} type{};
     Op operand{};
     unsigned size{};
     bool legacy=false,extended=false;
@@ -138,7 +138,15 @@ inline bool decode_gap(const unsigned char* p,size_t n,GapOp& g) noexcept {
         case 0x58:g.type=GapOp::add;break;
         case 0x59:g.type=GapOp::mul;break;
         case 0x5c:g.type=GapOp::sub;break;
+        case 0x5d:g.type=GapOp::min_ps;break;
+        case 0x5e:g.type=GapOp::div_ps;break;
+        case 0x5f:g.type=GapOp::max_ps;break;
+        case 0x51:if(o.lhs)return false;g.type=GapOp::sqrt_ps;break;
         default:return false;
+        }
+        if(g.type>=GapOp::min_ps){
+            if(o.memory)return false;
+            g.extended=true;
         }
     }else return false;
     if(!address_tail(p,unsigned(n>15?15:n),o,4+ext,m>>6,m&7,b,x,imm))return false;
@@ -164,7 +172,8 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g,LONG64* read_ticks=nul
         }
     }else std::memcpy(y,regs+o.rhs,16);
     if(g.type==GapOp::mul || g.type==GapOp::add || g.type==GapOp::sub ||
-       g.type==GapOp::add_ss || g.type==GapOp::mul_ss || g.type==GapOp::sub_ss){
+       g.type==GapOp::add_ss || g.type==GapOp::mul_ss || g.type==GapOp::sub_ss ||
+       g.type>=GapOp::min_ps){
         if((c.MxCsr&0x1f80)!=0x1f80)return false;
         __m128 a,b;
         std::memcpy(&a,x,16);std::memcpy(&b,y,16);
@@ -176,7 +185,11 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g,LONG64* read_ticks=nul
         else if(g.type==GapOp::sub_ss)asm volatile("subss %1,%0":"+x"(a):"x"(b):"memory");
         else if(g.type==GapOp::mul)asm volatile("mulps %1,%0":"+x"(a):"x"(b):"memory");
         else if(g.type==GapOp::add)asm volatile("addps %1,%0":"+x"(a):"x"(b):"memory");
-        else asm volatile("subps %1,%0":"+x"(a):"x"(b):"memory");
+        else if(g.type==GapOp::sub)asm volatile("subps %1,%0":"+x"(a):"x"(b):"memory");
+        else if(g.type==GapOp::min_ps)asm volatile("minps %1,%0":"+x"(a):"x"(b):"memory");
+        else if(g.type==GapOp::max_ps)asm volatile("maxps %1,%0":"+x"(a):"x"(b):"memory");
+        else if(g.type==GapOp::div_ps)asm volatile("divps %1,%0":"+x"(a):"x"(b):"memory");
+        else asm volatile("sqrtps %1,%0":"=x"(a):"x"(b):"memory");
         c.MxCsr=c.FltSave.MxCsr=_mm_getcsr();
         _mm_setcsr(saved);
         std::memcpy(out,&a,16);

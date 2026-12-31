@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         assert len({rtstats.fma_name(i) for i in range(240)})==240
         words+=[300,f.value//2000,f.value//10000,f.value//5000,4,f.value//10000,
                 f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid(),53]+[0]*7
-        words+=[33,7,5]
+        words+=[33,7,5,121,22,3]
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)
@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         s.progress(queue,4)
         d=json.loads(dest.read_text())
         assert d['phase']=='running' and d['mode']=='avx_fallback'
+        assert d['sampled_block_fma']==121 and d['sampled_saved_reads']==22 and d['sampled_new_fma_links']==3
         assert d['emulated_fma3']==1200 and d['avoided_fma_exceptions']==900
         assert d["fma_links_across_sse"]==53
         assert d['exception_calls']==310 and d['handler_samples']==5

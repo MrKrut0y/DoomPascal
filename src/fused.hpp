@@ -25,10 +25,13 @@ T lane(T x,T y,T z,bool negProd,bool negAdd,uint32_t& csr){
     auto snan=[=](T a){return nan(a)&&!(a&quiet);};
     if(snan(x)||snan(y)||snan(z))csr|=1;
     if(nan(x)||nan(y)||nan(z))return (nan(x)?x:nan(y)?y:z)|quiet;
+    // An invalid operation (0 * infinity or cancellation of infinities)
+    // suppresses this lane's denormal flag. Keep earlier lanes' flags.
+    bool denormal=false;
     auto clean=[&](T a)->T{
         if((a&~sign)!=0 && (a&~sign)<one){
             if(csr&64)return a&sign;
-            csr|=2;
+            denormal=true;
         }
         return a;
     };
@@ -38,8 +41,10 @@ T lane(T x,T y,T z,bool negProd,bool negAdd,uint32_t& csr){
     const unsigned rc=(csr>>13)&3;
     if(x==inf||y==inf){
         if(!x || !y || (z==inf && p!=q)){csr|=1;return sign|inf|quiet;}
+        if(denormal)csr|=2;
         return (p?sign:0)|inf;
     }
+    if(denormal)csr|=2;
     if(z==inf)return (q?sign:0)|inf;
     auto mant=[=](T a){return (a&(one-1))|(a>=one?one:0);};
     auto exp=[=](T a){return int(a>=one?a>>f:1)-bias-f;};

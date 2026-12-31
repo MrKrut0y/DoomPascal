@@ -8,13 +8,14 @@
 #include "cpu_cache.hpp"
 #include "packed_fma.hpp"
 #include "register_gap.hpp"
+#include <immintrin.h>
 namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
     peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples,
     fill_base, split_hits=fill_base+8, process_id, legacy_links, plan_samples, present_gaps_50, present_gaps_100, present_gaps_250, present_gaps_500, present_gaps_1000, gap_ticks,
-    extended_links, wide_chains, full_chains, field_count };
-static_assert(unsigned(Fill::boundary)==7 && field_count==297);
+    extended_links, wide_chains, full_chains, block_ops, merged_reads, new_links, field_count };
+static_assert(unsigned(Fill::boundary)==7 && field_count==300);
 constexpr unsigned max_chain=32,max_gap=10,max_cached_gaps=48;
 
 inline LONG64 stamp() noexcept {
@@ -24,7 +25,7 @@ inline LONG64 stamp() noexcept {
 }
 struct Sample {
     LONG64 reads=0,math=0;
-    unsigned plans=0,count=0,packed=0,gaps=0,memory_gaps=0;
+    unsigned plans=0,count=0,packed=0,gaps=0,memory_gaps=0,compiled=0,saved_reads=0,bridges=0;
     unsigned char forms[max_chain];
     void record(const Op& o) noexcept {
         // 3 operand orders, 10 opcodes, float/double, register/memory, XMM/YMM.
@@ -231,6 +232,7 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
     }
     if(writer){
         writer->steps=extra;
+        compile_blocks(*writer);
         // Reserve an empty slot as a bypass for sites without a chain.
         writer->key.store(start,std::memory_order_release);
     }
@@ -331,6 +333,9 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
             }
             if(details.plans)InterlockedIncrement64(counters+plan_samples);
             if(details.packed)InterlockedExchangeAdd64(counters+packed_samples,details.packed);
+            if(details.compiled)InterlockedExchangeAdd64(counters+block_ops,details.compiled);
+            if(details.saved_reads)InterlockedExchangeAdd64(counters+merged_reads,details.saved_reads);
+            if(details.bridges)InterlockedExchangeAdd64(counters+new_links,details.bridges);
             if(details.gaps)InterlockedExchangeAdd64(counters+gap_samples,details.gaps);
             if(details.memory_gaps)InterlockedExchangeAdd64(counters+memory_gap_samples,details.memory_gaps);
             auto maximum=InterlockedCompareExchange64(counters+peak_ticks,0,0);

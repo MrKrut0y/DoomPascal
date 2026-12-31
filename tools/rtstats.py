@@ -29,7 +29,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<297Q")
+CPU=struct.Struct("<300Q")
 FILL_REASONS=('inserted','split_inserted','already_present','changed','busy','full','ineligible','boundary')
 kernel=ctypes.WinDLL('kernel32')
 user=ctypes.WinDLL('user32')
@@ -135,6 +135,7 @@ class Session:
                     exception_calls=calls,avoided_fma_exceptions=extra,
                     fma_links_across_sse=result[286],sampled_chain_replays=result[287],
                     extended_fma_links=result[294],chains_over_16=result[295],chains_at_32=result[296],
+                    sampled_block_fma=result[297],sampled_saved_reads=result[298],sampled_new_fma_links=result[299],
                     present_gaps_ms=dict(zip(('ge50','ge100','ge250','ge500','ge1000'),result[288:293])),
                     handler_samples=sampled,mean_sampled_handler_us=mean,
                     mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
@@ -259,7 +260,7 @@ class Session:
 
 @contextmanager
 def session(queue,native=False,baseline=False):
-    locator=queue/'profile-v12'
+    locator=queue/'profile-cpu-preview'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
     profile,requested,diagnostic,cpu_auto,polaris=_runtime.get()
