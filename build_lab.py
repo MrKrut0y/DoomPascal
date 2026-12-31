@@ -32,7 +32,8 @@ if '--package' in sys.argv:
     assets=['amd.dll','amd.sha256','vk13.txt','vkcheck.exe','loader-exports.txt','loader.sha256']+['spvtools/spirv-'+k+'.exe' for k in ('as','val','dis')]
     args=[]
     for f in assets:args+=['--add-data',str(core/f)+';'+str(Path(f).parent)]
-    run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console','--name','DoomPascal-Polaris',*args,
+    run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console',
+        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.','--name','DoomPascal-Polaris',*args,
         '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/launcher.py')
 if '--zip' in sys.argv:
     zipname='DoomPascal-Polaris-Lab-1.zip'

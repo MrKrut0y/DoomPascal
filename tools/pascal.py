@@ -196,6 +196,8 @@ def save_lab(report,stats):
         watch['pending_on_last_thread']=[c['id'] for c in graphics.get('incomplete',[])
             if c['thread']==watch['last_thread'] and c['phase']=='driver'
             and 0 < c.get('driver_start_us',0) <= (watch.get('last_us') or 0)]
+    import lab_runtime
+    lab_runtime.publish(stats,report)
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
         name='Polaris-Lab1-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'

@@ -1,30 +1,28 @@
-# DoomPascal · AMD Polaris Lab 1
+[English](README.md) · [Русский](README.ru.md)
 
-Experimental Windows x64 build for **Radeon RX 470, RX 480, RX 570 and RX 580**. This tests a possible fix for a black screen or crash before the first frame. Reaching the menu on these GPUs is still unconfirmed.
+# DoomPascal · Polaris Lab 1 · Windows x64
 
-## First test
+Tests startup on Radeon RX 470, 480, 570 and 580 with FP16 to FP32 conversion. Requires Vulkan 1.3, buffer device address and swapchain support.
 
-1. Close the game and other DoomPascal launchers. Back up your saves. Extract the entire ZIP to a writable folder outside the game directory.
-2. Sign in to Steam or Xbox if needed. Run **`DoomPascal-Polaris.exe`**. You only need this launcher.
-3. Check the game path. If needed, press **5** and select the folder containing `DOOMTheDarkAges.exe` and `base`. Only confirm a direct launch if you trust the executable.
-4. Press **1** or **Enter**. The first run uses a separate shader cache and can take several minutes. If you reach the main menu, exit normally. If the screen stays black and the counter hasn't moved for two minutes, close just the game.
-5. Keep the console open until it restores the original files. Send the new **`Polaris-Lab1-1-*.json`** next to the EXE in your GitHub issue, even if it worked. Tell me what you saw and whether you had to close the game yourself. One run is enough for now.
+Experimental build. Download this Lab separately and extract it to a new folder outside the game. It runs without the main DoomPascal package. Back up your saves, close other builds and sign in to your game client if required.
 
-If the report isn't next to the EXE, look in `%LOCALAPPDATA%\DoomPascalAlpha1\evidence`. If the GPU check fails, send `gpu-check-polaris-lab1.txt` from that folder instead. Review files before sharing. Nothing is uploaded automatically.
+## Launch
 
-## Launch options
+Open **DoomPascal-Polaris.exe**. Check the game path and use Browse if needed. Select a mode and click Play. Wait for file restoration before closing the launcher.
 
-All modes use RT Off, skip the intro and convert supported FP16 shader operations to FP32. The two workarounds are adapted from RX 5000 AMD Lab 4.
+- **1**  Fixed shading rate and Vulkan 1.3 sync
+- **2**  Fixed shading rate only
+- **3**  Vulkan 1.3 sync only
+- **4**  Serial control without fixes
 
-| Key | Action |
-| --- | --- |
-| 1 / Enter | Try both workarounds |
-| 2 | Keep the normal shading rate when the variable rate command is missing |
-| 3 | Use available Vulkan 1.3 synchronization commands for missing KHR names |
-| 4 | Test serial graphics pipeline creation before the first frame with both workarounds off |
-| 5 | Choose the game folder |
-| 0 | Exit |
+Start with mode 1. If the screen stays black without progress for two minutes, close only the game. Save the report before the next run.
 
-The GPU check uses the driver model name and AMD PCI device ID (`67df` or `6fdf`). Vulkan 1.3, buffer device address and swapchain support are required. The report records which fallback commands were called, shader conversions and startup faults. The tests used simulated Polaris devices and a separate test DLL on an integrated Radeon. The public build only accepts the listed Polaris models.
+## Reports and updates
 
-If the console closed too soon, close the game and run `.\DoomPascal-Polaris.exe --restore` in PowerShell from the extracted folder.
+Choose **Report a problem → Save report**. Explorer selects the ZIP. Review it and attach it to your issue on GitHub. For a new issue, the second button prepares the ZIP and opens the issue form. No automatic uploads.
+
+The ZIP contains system details, GPU checks and launch diagnostics. It includes a separate Lab file once the test has produced one. Save a separate report for each mode.
+
+**Versions & updates** follows this series by default. Download other builds separately through your browser. Updates are never installed automatically.
+
+For recovery after an interrupted run, close the game and run `.\DoomPascal-Polaris.exe --restore` in PowerShell from this folder. Use `.\DoomPascal-Polaris.exe --console` for the console menu.
