@@ -144,6 +144,8 @@ class Session:
                       pacing=dict(foreground_seconds=round(self.foreground_seconds,3),
                                   no_present_with_emulation_seconds=round(self.active_stall_seconds,3),
                                   worst_foreground_windows=self.stalls))
+        import lab_runtime
+        lab_runtime.publish(self,report)
         dest=queue.parent.parent/'evidence'/'cpu-lab-9.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
@@ -237,8 +239,10 @@ def session(queue,native=False,baseline=False):
             with locator.open('xb') as stream:
                 stream.write(token.encode('ascii'))
             current=Session(view)
-            yield current
+            import lab_runtime
+            with lab_runtime.attach(current):
+                try:yield current
+                finally:current.save_cpu(queue,final=True)
         finally:
             if current is not None:current.comparison.close()
             locator.unlink(missing_ok=True)
-            if current is not None:current.save_cpu(queue,final=True)

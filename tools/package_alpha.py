@@ -52,12 +52,13 @@ for rel in assets:
     bundle+=['--add-data',str(core/rel)+';'+str(Path(rel).parent)]
 assert (core/'proxy.dll').stat().st_size<3000000
 run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console',
+        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.',
     '--name','DoomPascal','--distpath',dist,'--specpath','.',
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 from zipfile import ZipFile, ZIP_DEFLATED
 archive=Path('DoomPascal-CPU-Lab-9.zip')
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
-    for name in ('DoomPascal.exe','CPU-Lab-9.md','CPU-Lab-9.ru.md'):
+    for name in ('DoomPascal.exe','README.md','README.ru.md'):
         if name.endswith('.md'):copy(Path(name),dist/name)
         z.write(dist/name,'DoomPascal-CPU-Lab-9/'+name)
     for name in ('Python','PyInstaller','SPIRV-Tools','SPIRV-Headers','Vulkan-Headers','Apache-2.0','MIT'):

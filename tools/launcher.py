@@ -264,9 +264,7 @@ def main():
     options={}
     if interactive:
         try:
-            check=updates.Check(pascal.HOME,pascal.gpucheck.VERSION)
-            check.start()
-            selection=menu(args,check)
+            selection=menu(args)
         except (KeyboardInterrupt, EOFError):
             return 0
         if not selection:
@@ -310,4 +308,9 @@ def main():
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    if len(sys.argv)==1:
+        import desktop
+        desktop.start(sys.modules[__name__])
+    else:
+        if sys.argv[1:]==['--console']:sys.argv.pop()
+        raise SystemExit(main())
