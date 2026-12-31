@@ -48,6 +48,7 @@ bundle=[]
 for rel in assets:
     bundle+=['--add-data',str(core/rel)+';'+str(Path(rel).parent)]
 run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console',
+        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.',
     '--name','DoomPascal-Freeze','--distpath',dist,'--specpath',str(Path.cwd()),
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 # Package only the reviewed files, even on a rebuild in a used directory.
@@ -55,8 +56,8 @@ from zipfile import ZipFile,ZIP_DEFLATED
 archive=Path('DoomPascal-Freeze-Lab-3.zip')
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     z.write(dist/'DoomPascal-Freeze.exe','DoomPascal-Freeze.exe')
-    z.write('Freeze-Lab-3.md')
-    z.write('Freeze-Lab-3.ru.md')
+    z.write('README.md')
+    z.write('README.ru.md')
     for name in ('Python','PyInstaller','SPIRV-Tools','SPIRV-Headers','Vulkan-Headers','Apache-2.0','MIT'):
         z.write(licenses/(name+'.txt'),'licenses/'+name+'.txt')
 print('ZIP SHA256',checksum(archive))

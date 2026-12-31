@@ -184,6 +184,8 @@ class Recorder:
                     active_format='api,elapsed_ms,thread_id (sampled, not proof of deadlock)',
                     delta_format='calls,not_ready,timeouts,negative_results',
                     totals=totals,stalls=list(self.incidents),tail=list(self.tail))
+        import lab_runtime
+        lab_runtime.publish(self.stats,report)
         temp=self.path.with_suffix('.tmp')
         with temp.open('w',encoding='ascii') as f:
             json.dump(report,f,ensure_ascii=True,separators=(',',':'))

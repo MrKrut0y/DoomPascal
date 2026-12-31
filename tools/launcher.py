@@ -213,4 +213,9 @@ def main():
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    if len(sys.argv)==1:
+        import desktop
+        desktop.start(sys.modules[__name__])
+    else:
+        if sys.argv[1:]==['--console']:sys.argv.pop()
+        raise SystemExit(main())

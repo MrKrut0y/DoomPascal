@@ -40,12 +40,14 @@ def latest(rows):
     return max((tag for tag in tags if version(tag)),key=version,default=None)
 
 
-def fetch():
+def releases(page=1, size=30):
     # No credentials, identifiers, local data or redirects to other hosts.
     from http.client import HTTPSConnection
     conn=HTTPSConnection('api.github.com',timeout=4)
     try:
-        conn.request('GET','/repos/'+REPO+'/releases?per_page=30',
+        path='/repos/'+REPO+'/releases?per_page='+str(size)
+        if page>1:path+='&page='+str(page)
+        conn.request('GET',path,
                      headers={'Accept':'application/vnd.github+json','User-Agent':'DoomPascal'})
         with conn.getresponse() as response:
             if response.status!=200:
@@ -53,9 +55,13 @@ def fetch():
             data=response.read(LIMIT+1)
             if len(data)>LIMIT:
                 raise ValueError('Oversized response')
-            return latest(json.loads(data))
+            return json.loads(data)
     finally:
         conn.close()
+
+
+def fetch():
+    return latest(releases())
 
 
 def release_page(tag):
