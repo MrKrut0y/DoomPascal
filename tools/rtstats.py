@@ -107,6 +107,8 @@ def session(queue,native=False,baseline=False,mode=4):
         try:
             with locator.open('xb') as stream:
                 stream.write(token.encode('ascii'))
-            yield Session(view)
+            import lab_runtime
+            active=Session(view)
+            with lab_runtime.attach(active):yield active
         finally:
             locator.unlink(missing_ok=True)

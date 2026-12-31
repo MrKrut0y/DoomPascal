@@ -50,7 +50,8 @@ if '--package' in sys.argv:
     assets=[lib.name,lib.with_suffix('.sha256').name,'vk13.txt','vkcheck.exe','loader-exports.txt','loader.sha256']+['spvtools/spirv-'+k+'.exe' for k in ('as','val','dis')]
     args=[]
     for f in assets:args+=['--add-data',str(core/f)+';'+str(Path(f).parent)]
-    run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console','--name','GTX-Control' if control else 'DoomPascal-RX5000',*args,
+    run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console',
+        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.','--name','GTX-Control' if control else 'DoomPascal-RX5000',*args,
         '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/gtx_control.py' if control else 'tools/launcher.py')
 if '--zip' in sys.argv:
     zipname='DoomPascal-RX5000-AMD-Lab-8.zip'
