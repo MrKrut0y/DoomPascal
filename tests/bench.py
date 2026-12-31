@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as sandbox:
         thread.join()
         assert timing
         print('local replay seconds',round(timing[0],3))
-        metrics=json.loads(Path('evidence/last-session-lab9.json').read_text())
+        metrics=json.loads(Path('evidence/last-session-lab10.json').read_text())
         print(metrics,flush=True)
         assert metrics['processed']==len(pairs)
         assert metrics['memory_hits' if fast else 'file_hits']==len(pairs)

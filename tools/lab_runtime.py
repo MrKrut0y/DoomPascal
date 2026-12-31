@@ -12,7 +12,7 @@ POLARIS=SERIES=='amd-polaris-lab'
 REPORT=('cpu-lab-'+str(NUMBER)+'.json' if CPU else
         'Freeze-Lab-'+str(NUMBER)+'.txt' if FREEZE else
         ('RX5000-Lab' if RX else 'Polaris-Lab')+str(NUMBER)+'.json')
-SESSIONS=(('last-session-lab9-off.json','last-session-lab9.json') if CPU else
+SESSIONS=(('last-session-lab10-off.json','last-session-lab10.json') if CPU else
           (f'last-freeze-lab{NUMBER}.json','last-session-061.json') if FREEZE else ())
 def modes(t):
     if CPU:return {1:t('Standard launch','Стандартный запуск'),2:t('Skip intros','Без заставок'),

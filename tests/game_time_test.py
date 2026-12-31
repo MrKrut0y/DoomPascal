@@ -37,27 +37,34 @@ def check_session():
         queue=Path(tmp)/'build/channel-v3'
         queue.mkdir(parents=True)
         with patch.object(rtstats,'game_activity',return_value=((15,60),True)),rtstats.session(queue) as s:
-            words=[0]*294
+            words=[0]*297
             words[0]=3
             struct.pack_into('<Q',s.view,8,1)
             offset=rtstats.LOG_OFFSET+rtstats.LOG_ID.size
             rtstats.CPU.pack_into(s.view,offset,*words)
             s.track_window(2)
             words[20:24]=[320000,0,5000,s.frequency//100]
-            words[287:]=[4000,2,2,1,1,0,s.frequency*3//4]
+            words[287:]=[4000,2,2,1,1,0,s.frequency*3//4,222,10,3]
             rtstats.CPU.pack_into(s.view,offset,*words)
             s.track_window(3)
             row=s.intervals[-1]
+            assert row['extended_fma_links']==222 and row['chains_over_16']==10
             assert row['sampled_handler_us']==2 and row['estimated_handler_cores']==0.64
             assert row['present_gaps_ms']['ge250']==1 and row['long_interval_seconds']==0.75
             assert row['presents_per_second']==0 and row['sampled_chain_replays']==4000
             s.track_window(4)
             assert s.intervals[-1]['estimated_handler_cores'] is None
             assert s.active_stall_seconds==1
-        report=json.loads((queue.parent.parent/'evidence/cpu-lab-9.json').read_text())
+            with patch.object(rtstats,'game_activity',return_value=((15,60),False)):
+                for t in range(5,135):s.track_window(t)
+            assert len(s.intervals)==120 and not any(w['foreground'] for w in s.intervals)
+            assert len(s.groups.foreground)==2
+        report=json.loads((queue.parent.parent/'evidence/cpu-lab-10.json').read_text())
         assert report['game_time']['intervals']==[] and report['game_time']['status']=='disabled'
         assert report['pacing']['no_present_with_emulation_seconds']==1
         assert report['pacing']['foreground_seconds']==2
+        assert report['memory_by_foreground_load']['all']['seconds']==2
+        assert len(report['foreground_windows'])==2
 
 check_marks()
 check_session()

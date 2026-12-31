@@ -33,7 +33,7 @@ class Comparison:
     def mark(self,when):
         if self.pending is None:
             self.pending=when
-            print('CPU Lab 9 | Ctrl+F10 | start',flush=True)
+            print('CPU Lab 10 | Ctrl+F10 | start',flush=True)
             return
         wall=when-self.pending
         if wall<0.25:return
@@ -42,7 +42,7 @@ class Comparison:
                                  relative_speed=round(self.reference/wall,4)))
         del self.results[:-12]
         self.pending=None
-        print(f'CPU Lab 9 | {wall:.3f} s | {self.reference/wall:.3f}x',flush=True)
+        print(f'CPU Lab 10 | {wall:.3f} s | {self.reference/wall:.3f}x',flush=True)
 
     def poll(self,elapsed,foreground):
         if self.reference is None:return
@@ -57,7 +57,7 @@ class Comparison:
             # One opt-in shortcut, no keyboard hook. Release when focus is lost.
             self.active=bool(user.RegisterHotKey(None,ID,0x4002,0x79))
             self.status='ready' if self.active else 'hotkey_unavailable'
-            print('CPU Lab 9 | Ctrl+F10 |',self.status,flush=True)
+            print('CPU Lab 10 | Ctrl+F10 |',self.status,flush=True)
             return
         msg=wintypes.MSG()
         while user.PeekMessageW(ctypes.byref(msg),None,WM_HOTKEY,WM_HOTKEY,1):

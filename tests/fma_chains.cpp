@@ -9,7 +9,7 @@ extern "C" void check_chain();
 asm(".text\ncheck_chain:\n"
     "vxorps %xmm0,%xmm0,%xmm0\n"
     "entry_point: ud2\n"
-    "sequence: .rept 18\nvfmadd231ps %xmm0,%xmm0,%xmm0\n.endr\n"
+    "sequence: .rept 34\nvfmadd231ps %xmm0,%xmm0,%xmm0\n.endr\n"
     "finish: ret\n"
     "bad_read: vfmadd231ps (%rax),%xmm0,%xmm0\nret\n");
 static LONG CALLBACK probe(EXCEPTION_POINTERS* e){
@@ -22,7 +22,8 @@ static LONG CALLBACK probe(EXCEPTION_POINTERS* e){
     };
     test(sequence,90,0);
     batch_fma=true;
-    test(sequence,90,15);
+    test(sequence,90,18);
+    test(sequence,170,31);
     test(sequence,14,2);
     test(sequence,4,0);
     test(sequence+80,11,2);

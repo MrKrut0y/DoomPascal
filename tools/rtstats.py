@@ -2,6 +2,7 @@
 import mmap, secrets, struct, json, time, ctypes
 from pathlib import Path
 from game_time import Comparison, timing_delta
+import memory_watch
 
 reference_seconds=None
 from contextlib import contextmanager
@@ -19,7 +20,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<294Q")
+CPU=struct.Struct("<297Q")
 FILL_REASONS=('inserted','split_inserted','already_present','changed','busy','full','ineligible','boundary')
 kernel=ctypes.WinDLL('kernel32')
 user=ctypes.WinDLL('user32')
@@ -37,7 +38,7 @@ def game_activity(pid):
     try:
         times=[ctypes.c_uint64() for _ in range(4)]
         if kernel.GetProcessTimes(h,*(ctypes.byref(t) for t in times)):
-            return (times[0].value,times[2].value+times[3].value),focus
+            return (times[0].value,times[2].value+times[3].value,memory_watch.game(h)),focus
         return None,focus
     finally:
         kernel.CloseHandle(h)
@@ -74,6 +75,8 @@ class Session:
         self.slow=[]
         self.intervals=[]
         self.low_mb=None
+        self.reads=memory_watch.PageReads()
+        self.groups=memory_watch.Groups()
         freq=ctypes.c_int64()
         self.frequency=freq.value if ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(freq)) else 0
 
@@ -113,6 +116,7 @@ class Session:
                     unknown_instruction_windows=samples,
                     exception_calls=calls,avoided_fma_exceptions=extra,
                     fma_links_across_sse=result[286],sampled_chain_replays=result[287],
+                    extended_fma_links=result[294],chains_over_16=result[295],chains_at_32=result[296],
                     present_gaps_ms=dict(zip(('ge50','ge100','ge250','ge500','ge1000'),result[288:293])),
                     handler_samples=sampled,mean_sampled_handler_us=mean,
                     mean_stage_us=sections,peak_handler_us=micro(peak,1) if sampled else None,
@@ -140,23 +144,25 @@ class Session:
         report.update(session_seconds=point['seconds'],min_available_ram_mb=self.low_mb,
                       recent_samples=self.history,slow_present_windows=self.slow,
                       recent_windows=self.intervals,
+                      foreground_windows=self.groups.foreground,
+                      memory_by_foreground_load=self.groups.report(),
                       game_time=self.comparison.report(),
                       pacing=dict(foreground_seconds=round(self.foreground_seconds,3),
                                   no_present_with_emulation_seconds=round(self.active_stall_seconds,3),
                                   worst_foreground_windows=self.stalls))
         import lab_runtime
         lab_runtime.publish(self,report)
-        dest=queue.parent.parent/'evidence'/'cpu-lab-9.json'
+        dest=queue.parent.parent/'evidence'/'cpu-lab-10.json'
         try:
             dest.parent.mkdir(exist_ok=True,parents=True)
             temp=dest.with_suffix('.tmp')
             temp.write_text(json.dumps(report,indent=2),encoding='utf8')
             temp.replace(dest)
         except OSError:
-            if final:print('CPU Lab 9 report could not be saved.',flush=True)
+            if final:print('CPU Lab 10 report could not be saved.',flush=True)
             return
         if final or report['mode']=='avx_fallback':
-            print('CPU Lab 9',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
+            print('CPU Lab 10',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
@@ -169,6 +175,7 @@ class Session:
         if self.window is not None and elapsed-self.window[0]<1:return
         present=self.presents()
         if not present:return
+        if self.reads.thread is None:self.reads.start()
         cpu=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
         activity,focus=game_activity(cpu[285])
         self.comparison.poll(elapsed,focus)
@@ -185,13 +192,19 @@ class Session:
                 row=dict(end_seconds=round(elapsed,3),seconds=round(dt,3),
                          presents=count,exceptions=now[2]-previous[2],
                          fma_links_across_sse=now[9]-previous[9],
+                         extended_fma_links=cpu[294]-previous[10][294],
+                         chains_over_16=cpu[295]-previous[10][295],
                          hits=now[3]-previous[3],avoided=now[4]-previous[4],
                          avoided_avx2=now[7]-previous[7],split_hits=now[8]-previous[8],
                          cache_fills=fills,game_cpu_cores=cores,foreground=focus,
                          available_ram_mb=available_mb())
                 row.update(timing_delta(previous[10],cpu,dt,self.frequency))
+                row.update(memory_watch.sample(activity,previous[5],dt,self.reads))
+                if row['available_ram_mb'] is not None:
+                    self.low_mb=min(self.low_mb,row['available_ram_mb']) if self.low_mb is not None else row['available_ram_mb']
                 row['presents_per_second']=round(count/dt,2)
                 if focus is True and previous[11] is True and activity and previous[5] and activity[0]==previous[5][0]:
+                    self.groups.add(row)
                     self.foreground_seconds+=dt
                     if not count and row['exceptions']>0:self.active_stall_seconds+=dt
                     if not count or row['present_gaps_ms']['ge100']:
@@ -244,5 +257,7 @@ def session(queue,native=False,baseline=False):
                 try:yield current
                 finally:current.save_cpu(queue,final=True)
         finally:
-            if current is not None:current.comparison.close()
+            if current is not None:
+                current.reads.stop.set()
+                current.comparison.close()
             locator.unlink(missing_ok=True)

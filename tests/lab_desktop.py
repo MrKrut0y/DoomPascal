@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     probe=ev/p.gpucheck.REPORT
     channel=home/'build'/'channel-v3';channel.mkdir(parents=True)
     (ev/'last-session-off.json').write_text('{"processed":9999}')
-    (ev/'cpu-lab-9.json').write_text('{"name":"PrivateName"}')
+    (ev/'cpu-lab-10.json').write_text('{"name":"PrivateName"}')
     p.HOME=home;p.ROOT=stage/'build/payload';p.STATE=home/'session.json'
     log=home/'test.log'
     log.write_text('present result=0\nprivate=PrivateName\n')

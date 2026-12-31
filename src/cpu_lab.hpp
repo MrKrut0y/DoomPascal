@@ -1,5 +1,5 @@
 #pragma once
-// CPU Lab 9. Windows x64. No changes to the executable or to CPU feature reports.
+// CPU Lab 10. Windows x64. No changes to the executable or to CPU feature reports.
 #include <windows.h>
 #include <cpuid.h>
 #include <cstdint>
@@ -12,8 +12,10 @@ namespace cpu_lab {
 enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, first_opcode, exceptions=first_opcode+4*3, batched, timed, ticks,
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
     peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples,
-    fill_base, split_hits=fill_base+8, process_id, legacy_links, plan_samples, present_gaps_50, present_gaps_100, present_gaps_250, present_gaps_500, present_gaps_1000, gap_ticks, field_count };
-static_assert(unsigned(Fill::boundary)==7 && field_count==294);
+    fill_base, split_hits=fill_base+8, process_id, legacy_links, plan_samples, present_gaps_50, present_gaps_100, present_gaps_250, present_gaps_500, present_gaps_1000, gap_ticks,
+    extended_links, wide_chains, full_chains, field_count };
+static_assert(unsigned(Fill::boundary)==7 && field_count==297);
+constexpr unsigned max_chain=32,max_gap=10,max_cached_gaps=48;
 enum State { inactive, native, missing_avx, enabled, unavailable };
 
 inline LONG64 stamp() noexcept {
@@ -24,16 +26,16 @@ inline LONG64 stamp() noexcept {
 struct Sample {
     LONG64 reads=0,math=0;
     unsigned plans=0,count=0,packed=0,gaps=0,memory_gaps=0;
-    unsigned char forms[16];
+    unsigned char forms[max_chain];
     void record(const Op& o) noexcept {
         // 3 operand orders, 10 opcodes, float/double, register/memory, XMM/YMM.
         unsigned id=((o.code>>4)-9)*10+(o.code&15)-6;
-        if(id<30 && count<16)
+        if(id<30 && count<max_chain)
             forms[count++]=static_cast<unsigned char>(id*8+4*o.wide+2*o.memory+(o.width==32));
     }
 };
 // Only reuse the AVX state pointer during this one exception.
-struct ChainState { M128A* high=nullptr; unsigned sse_links=0; };
+struct ChainState { M128A* high=nullptr; unsigned sse_links=0,extended=0; };
 inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* chain=nullptr) noexcept {
     constexpr DWORD basic=CONTEXT_INTEGER|CONTEXT_CONTROL;
     if ((c.ContextFlags&basic)!=basic || o.kind==Kind::invalid) return false;
@@ -172,18 +174,18 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
                         available<sizeof(writer->bytes)?available:sizeof(writer->bytes));
         }
     }
-    while(extra<15 && available>=5){
+    while(extra<max_chain-1 && available>=5){
         auto p=reinterpret_cast<const unsigned char*>(c.Rip);
         Op next{};
         unsigned skip=0,n=0;
-        GapOp gap[5];
+        GapOp gap[max_gap];
         bool memory=false,legacy=false;
         // Consecutive FMAs dominate the samples. Skip gap setup on this path.
         if(fma_prefix(p)){
             if(!decode(p,available>15?15:unsigned(available),next) || next.kind!=Kind::fma)break;
         }else{
             if(!chain || !chain->high || available<8)break;
-            while(n<5 && available-skip>=8 && decode_gap(p+skip,available-skip,gap[n])){
+            while(n<max_gap && available-skip>=8 && decode_gap(p+skip,available-skip,gap[n])){
                 skip+=gap[n++].size;
             }
             if(!n || available-skip<5 || !fma_prefix(p+skip))break;
@@ -192,21 +194,23 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
         }
         if(writer){
             unsigned len=skip+next.size;
-            if(writer->size+len>sizeof(writer->bytes) || writer->used+n>20 ||
+            if(writer->size+len>sizeof(writer->bytes) || writer->used+n>max_cached_gaps ||
                std::memcmp(writer->bytes+writer->size,p,len)){
                 writer->key.store(0,std::memory_order_release);
                 writer=nullptr;
             }else{
-                writer->step[extra]={next,writer->used,n,false,false};
+                writer->step[extra]={next,writer->used,n,false,false,false};
                 for(unsigned j=0;j<n;++j)writer->gap[writer->used++]=gap[j];
                 writer->size+=len;
             }
         }
+        bool extended=n>5;
         if(n){
             // Commit in program order. A failed load leaves RIP at the exact
             // unexecuted instruction, with prior registers already committed.
             for(unsigned i=0;i<n;++i){
                 legacy|=gap[i].legacy;
+                extended|=gap[i].extended;
                 memory|=gap[i].operand.memory;
                 if(!run_gap(c,chain->high,gap[i],sample?&sample->reads:nullptr)){
                     if(writer)writer->key.store(0,std::memory_order_release);
@@ -220,9 +224,11 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
         }
         if(writer){
             writer->step[extra].legacy=legacy;
+            writer->step[extra].extended=extended;
             writer->step[extra].memory=memory || next.memory;
         }
         if(legacy)++chain->sse_links;
+        if(extended)++chain->extended;
         if(sample && skip){
             ++sample->gaps;
             if(memory || next.memory)++sample->memory_gaps;
@@ -312,6 +318,9 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         }
     }
     if(extra)InterlockedExchangeAdd64(counters+batched,extra);
+    if(chain.extended)InterlockedExchangeAdd64(counters+extended_links,chain.extended);
+    if(extra>=16)InterlockedIncrement64(counters+wide_chains);
+    if(extra==max_chain-1)InterlockedIncrement64(counters+full_chains);
     if(chain.sse_links)InterlockedExchangeAdd64(counters+legacy_links,chain.sse_links);
     InterlockedExchangeAdd64(counters+category,1+extra);
     if(hit)InterlockedIncrement64(counters+cache_hits);

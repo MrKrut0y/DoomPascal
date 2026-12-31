@@ -24,7 +24,8 @@ asm(".text\n.p2align 7\nrun_sse:\n"
     "sse_first: vfmadd231ps %xmm4,%xmm4,%xmm3\n"
     "movaps %xmm3,%xmm2\nshufps $27,%xmm2,%xmm2\nmulps %xmm4,%xmm2\n"
     "vfmadd231ps %xmm2,%xmm4,%xmm3\n"
-    "movups (%rcx),%xmm5\naddps %xmm2,%xmm5\n"
+    "movups (%rcx),%xmm5\nmovaps %xmm5,%xmm1\nmovss %xmm2,%xmm1\n"
+    "addss %xmm5,%xmm1\naddps %xmm2,%xmm5\nmovss %xmm1,%xmm5\n"
     "vfmadd213ps (%rcx),%xmm5,%xmm3\n"
     "vmovdqu %ymm3,(%rdx)\nvmovdqu %ymm2,32(%rdx)\nvzeroupper\nret\n");
 extern "C" void run_interleave(const TestVec*,TestVec*,int);
@@ -197,7 +198,7 @@ int main(){
         if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
     if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
-    static_assert(field_count==294);
+    static_assert(field_count==297);
     if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
        !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples]){
         std::puts("FAIL instruction cache or timing coverage");return 9;
@@ -262,7 +263,8 @@ int main(){
         }
     }
     if(stats[exceptions]-calls!=4096 || stats[fmas]-before!=12288 ||
-       stats[legacy_links]-links!=8192 || stats[unknown] || stats[bad_context])return 18;
+       stats[legacy_links]-links!=8192 || stats[extended_links]<4096 ||
+       stats[unknown] || stats[bad_context])return 18;
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);

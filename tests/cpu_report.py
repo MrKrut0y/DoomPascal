@@ -6,7 +6,7 @@ import rtstats
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
-    dest=Path(tmp)/'evidence/cpu-lab-9.json'
+    dest=Path(tmp)/'evidence/cpu-lab-10.json'
     with rtstats.session(queue) as s:
         f=ctypes.c_int64()
         assert ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
@@ -14,6 +14,7 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         assert len({rtstats.fma_name(i) for i in range(240)})==240
         words+=[300,f.value//2000,f.value//10000,f.value//5000,4,f.value//10000,
                 f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid(),53]+[0]*7
+        words+=[33,7,5]
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)
@@ -54,5 +55,6 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     assert len(d['slow_present_windows'])==12
     assert d['recent_windows'][-1]['presents']==0
     assert 'pid' not in json.dumps(d)
-    assert d['min_available_ram_mb']==min(i['available_ram_mb'] for i in d['recent_samples'])
+    assert d['min_available_ram_mb']==min(i['available_ram_mb'] for i in d['recent_samples']+d['recent_windows'])
+    assert d['extended_fma_links']==33 and d['chains_over_16']==7 and d['chains_at_32']==5
     print('PASS sampled timing, counter offsets, refresh, available RAM and final history')

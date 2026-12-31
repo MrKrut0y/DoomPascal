@@ -235,7 +235,7 @@ def main():
                    'Дождитесь загрузки уровня. Нажмите Ctrl+F10 в начале и конце контрольного события.'),flush=True)
     if args.cpu_test:
         if len(sys.argv)!=2:parser.error('--cpu-test must be used alone')
-        print('DoomPascal CPU Lab 9 | Windows x64 | AVX2 + FMA3',flush=True)
+        print('DoomPascal CPU Lab 10 | Windows x64 | AVX2 + FMA3',flush=True)
         return subprocess.run([str(pascal.ROOT/'cpu-test.exe')],cwd=pascal.ROOT).returncode
     if args.disable_updates or args.enable_updates:
         if len(sys.argv)!=2:
@@ -258,7 +258,7 @@ def main():
     if args.restore and args.no_intro:
         parser.error('--restore must be used alone')
     action = 'diagnose' if args.diagnose else 'check' if args.check else 'restore' if args.restore else 'play'
-    print('DoomPascal CPU Lab 9 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
+    print('DoomPascal CPU Lab 10 |', pascal.gpucheck.VERSION, '| DOOM: The Dark Ages', flush=True)
     interactive=(not sys.argv[1:] or (args.time_reference is not None and
                  not any((args.game_dir,args.steam,args.direct,args.xbox,args.no_intro,args.rt_off,args.rt_baseline)))) and sys.stdin.isatty()
     options={}

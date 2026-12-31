@@ -1,4 +1,4 @@
-// Compile this fixture twice with -I../cpu-lab8/src and -Isrc.
+// Compare -I../cpu-lab9/src and -Isrc with and without -DEXTENDED_GAPS.
 // The same instruction stream is visible to both versions. If the handler
 // returns early, run the remaining SSE natively and trap at the next FMA.
 #define WIN32_LEAN_AND_MEAN
@@ -10,8 +10,13 @@ using namespace cpu_lab;
 extern "C" char begin_test,second_test,third_test,start1[],start2[],start3[],
                 gap1[],gap2[],replay1[],replay2[],done[];
 extern "C" void exercise(float*,float*);
+#ifdef EXTENDED_GAPS
+#define GAP1 "movdqa %xmm3,%xmm2\npshufd $27,%xmm2,%xmm2\nmulps %xmm4,%xmm2\n"
+#define GAP2 "movups (%rcx),%xmm5\nmovaps %xmm5,%xmm1\nmovss %xmm2,%xmm1\naddss %xmm5,%xmm1\naddps %xmm2,%xmm5\nmovss %xmm1,%xmm5\n"
+#else
 #define GAP1 "movaps %xmm3,%xmm2\nshufps $27,%xmm2,%xmm2\nmulps %xmm4,%xmm2\n"
 #define GAP2 "movups (%rcx),%xmm5\naddps %xmm2,%xmm5\n"
+#endif
 asm(".text\n.p2align 8\nexercise:\n"
     "vmovups (%rcx),%ymm3\nvmovups 32(%rcx),%ymm4\n"
     "begin_test: ud2\n"
@@ -59,6 +64,9 @@ int main(){
     }
     RemoveVectoredExceptionHandler(h);
     assert(report[fmas]==12288 && !report[bad_context] && !report[unknown]);
+#ifdef EXPECT_EXTENDED
+    assert(report[exceptions]==4096 && report[extended_links]==8192);
+#endif
     std::printf("PASS FMA=%lld calls=%lld grouped=%lld\n",report[fmas],report[exceptions],report[batched]);
 #ifdef CPU_BENCH
     h=AddVectoredExceptionHandler(1,fixture);assert(h);

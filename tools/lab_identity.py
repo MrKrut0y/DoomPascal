@@ -1,5 +1,5 @@
-TAG='cpu-lab-9'
-TITLE='CPU Lab 9'
+TAG='cpu-lab-10'
+TITLE='CPU Lab 10'
 SERIES='cpu-lab'
-NUMBER=9
+NUMBER=10
 EXE='DoomPascal.exe'
