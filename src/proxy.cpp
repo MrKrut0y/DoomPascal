@@ -120,26 +120,18 @@ static bool testGPU(VkPhysicalDevice gpu){
 #ifdef AMD_LAB_FIXTURE
     if(capture())return info.queried && info.props.vendorID==0x1002 && !info.pipeline && !info.accel && info.address;
 #endif
-#ifdef NATIVE_OFF
-    #ifdef RX_LAB_LOCAL_PROBE
+#ifdef RX_LAB_LOCAL_PROBE
     // Only for the synthetic Vulkan application built in the private test directory.
     if(info.props.vendorID==0x1002 && info.props.deviceID==0x15e7 &&
        info.props.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && info.raster() && info.fp16)return true;
 #endif
-    return info.rx5000Off();
-#else
-    #ifdef LAB8_CONTROL
-    return info.pascalOff() && info.props.deviceID==0x1b06;
-#else
-    return info.raster() || info.pascalOff();
-#endif
-#endif
+    return info.polarisOff();
 #else
     return info.eligible();
 #endif
 }
 #ifdef AMD_RASTER
-// Lab 8 only changes the game's view of the selected adapter. Eligibility,
+// Polaris Lab 2 only changes the game's view of the selected adapter. Eligibility,
 // the launcher and creation of the real device always use the original values.
 namespace rx_vendor {
 inline bool neutral(){auto m=rtstats::labMode();return m==1 || m==2;}
@@ -179,7 +171,7 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
         r=vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,list.data());
         if(r==VK_INCOMPLETE) continue;
         if(r!=VK_SUCCESS) return r;
-#ifdef NATIVE_OFF
+#ifdef AMD_RASTER
         // Only filter optional extensions while enumerating, never strip
         // explicit device requests or modify application-owned pNext nodes.
         if(capture() && rx_vendor::filter()){
@@ -208,10 +200,8 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
 #endif
             if(has(list.data(),n,name)) continue;
 #ifdef AMD_RASTER
-            // On RT-capable cards keep the actual extension list for mesh shaders.
-#ifdef NATIVE_OFF
+            // Do not advertise NV mesh shaders on Polaris.
             if(!strcmp(name,"VK_NV_mesh_shader"))continue;
-#endif
 #else
             if(capture() && !MESH_CHECK && !strcmp(name,"VK_NV_mesh_shader")) continue;
 #endif
@@ -247,13 +237,9 @@ static bool shader(const uint32_t *words,size_t bytes,uint32_t *code=nullptr){
     if(code)*code=hash;
     record("SPV hash=%08x bytes=%zu stage=%u RayQuery=%u RT=%u Float16=%u Mesh=%u",hash,bytes,stage,rq,rt,fp,mesh);
 #ifdef AMD_RASTER
-#ifdef NATIVE_OFF
-    // Use the same RT Off, extension and mesh handling for all four comparisons.
+    // Never submit unconverted FP16 or unsupported mesh stages on Polaris.
     if(fp && capture())if(auto p=rtstats::counters())
         InterlockedIncrement64(p+rtstats::labOffset+rtstats::halfModules);
-    if(!rtstats::widenHalf())fp=0;
-    mesh=0;
-#endif
     if(capture() && (fp || rq || mesh || rt)){
 #else
     if(capture() && (fp || rq || mesh)){
@@ -463,10 +449,6 @@ void trace_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice g,VkPhysicalDeviceFeatu
 #else
     vkGetPhysicalDeviceFeatures2(g,p);record("features2 int16=%u",p->features.shaderInt16);chain(p->pNext);
 #endif
-#ifdef NATIVE_OFF
-    // Native FP16 is required and verified on this path, including RX 5000.
-    return;
-#endif
     if(!capture() || !testGPU(g))return;
     auto n=(VkBaseOutStructure*)p->pNext;
     if(!n || n->sType!=VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES)return;
@@ -484,11 +466,7 @@ void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,
     // RT Off handles the build-size query and AS objects locally. No AS
     // operations or synthetic vertex format capabilities go to the driver.
     const bool isLauncher=launcher();
-#ifdef NATIVE_OFF
     const bool isGame=capture();
-#else
-    const bool isGame=false; // GTX control keeps the native format response.
-#endif
     if((isLauncher || isGame) && testGPU(g)){
         auto& flags=p->formatProperties.bufferFeatures;
         const auto before=flags;
@@ -822,7 +800,7 @@ PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice,const char*);
 extern "C" {
 #endif
 static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
-#ifdef NATIVE_OFF
+#ifdef AMD_RASTER
     // Instance lookup may return a loader trampoline even without device support.
     if(strstr(name,"Micromap") && (capture() || launcher())){
         record("RT Off: hidden command %s",name);

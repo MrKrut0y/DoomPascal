@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     expected=([(False,False,None,None),(True,False,None,None),(True,True,None,None)] if lab.CPU else
               [(True,True,None,None),(True,False,None,None)] if lab.FREEZE else
 
-              [(not(lab.RX and i==2),True,i,None) for i in range(1,5)])
+              [(i!=2,True,i,None) for i in range(1,5)])
     assert calls==expected,(calls,expected)
     win.close()
     print('PASS',lab.TAG,app.RU,'launch modes',len(calls),'UI, version check, browser-only, offline, ZIP, real Lab writer, filtered Vulkan and previous report')

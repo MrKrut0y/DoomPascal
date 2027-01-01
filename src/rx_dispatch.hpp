@@ -1,7 +1,7 @@
 #pragma once
 #include <type_traits>
 
-// Only configured after the checked RX 5000 path creates the game device.
+// Only configured after the checked Polaris path creates the game device.
 // Never replace a driver function or invent a device extension.
 namespace rx_dispatch {
 inline std::atomic<VkDevice> fixedDevice{},syncDevice{};

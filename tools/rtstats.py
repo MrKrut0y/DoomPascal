@@ -59,7 +59,7 @@ class Session:
             return dict(queries=seen,original=f'{before:08x}' if seen else None,
                         reported=f'{after:08x}' if seen else None,adjusted=bool(seen and before!=after))
         names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
-        return dict(mode=mode,precision='FP16',launcher_format91=fmt(before,after,seen),
+        return dict(mode=mode,precision='FP32',launcher_format91=fmt(before,after,seen),
                     game_format91=fmt(game_before,game_after,game_seen),startup_watch=watch,
                     vendor_test=vendor,dispatch=dispatch,target=dict(requested='control',
                                 pair_seen=pairs,eligible=eligible,applied=applied,fragment_failures=fail,
@@ -96,7 +96,7 @@ class Session:
 @contextmanager
 def session(queue,native=False,baseline=False,mode=4):
     if mode not in (1,2,3,4):raise ValueError('Invalid lab mode')
-    locator=queue/'profile-v12'
+    locator=queue/'profile-polaris2'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
     size=LAB_OFFSET+LAB.size+lab6.SIZE

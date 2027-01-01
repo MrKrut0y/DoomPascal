@@ -33,6 +33,26 @@ struct Info {
     bool raster() const {return !std::strcmp(status(),"rt_off");}
     bool native() const {return !std::strcmp(status(),"rt_performance");}
     bool nativeOff() const {return native() && props.apiVersion>=VK_API_VERSION_1_3;}
+    // Same check in the launcher probe and at device creation. Several
+    // boards share the PCI IDs, so also check the driver's model string.
+    bool polarisOff() const {
+        if(props.vendorID!=0x1002 || props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||
+           (props.deviceID!=0x67df && props.deviceID!=0x6fdf) || !raster())return false;
+        char name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE]{};
+        for(size_t i=0;i+1<sizeof(name) && props.deviceName[i];++i){
+            char c=props.deviceName[i];
+            name[i]=(c>='a' && c<='z')?char(c-'a'+'A'):c;
+        }
+        if(std::strstr(name," PRO ") || std::strstr(name,"TDC-"))return false;
+        auto rx=std::strstr(name,"RX");
+        if(!rx)return false;
+        rx+=2;
+        while(*rx==' ')++rx;
+        for(auto model:{"470","480","570","580"}){
+            if(!std::strncmp(rx,model,3) && (rx[3]==0 || rx[3]==' ' || rx[3]=='/'))return true;
+        }
+        return false;
+    }
     // Windows RX 5000. The native path forwards pipeline_library to the driver.
     bool rx5000Off() const {
         if(props.vendorID!=0x1002 || props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||

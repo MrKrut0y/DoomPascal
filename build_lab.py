@@ -9,15 +9,12 @@ core=b/'payload'
 hdr=b/'Vulkan-Headers-1.4.312/include'
 assert digest(hdr/'vulkan/vulkan_core.h')=='9b03dbd8accfebb05947fa7d80dc186add1987d25b083c68e056b6a937724522'
 flags=['g++','-std=c++17','-static','-O2','-s','-I',hdr,'-Wl,--no-insert-timestamp']
-defs=['-D'+d+'=1' for d in ['AMD_RASTER','NATIVE_OFF','LAUNCHER_TEST','CAPTURE','PIPELINE_TEST','MESH_CHECK','COLLECT','LIVE','PORTABLE']]
-control='--control' in sys.argv
-if control:
-    defs.remove('-DNATIVE_OFF=1')
-    defs.append('-DLAB8_CONTROL=1')
-    assert '--probe' not in sys.argv and '--zip' not in sys.argv
-lib=core/('amd.dll' if control else 'off-native.dll')
+defs=['-D'+d+'=1' for d in ['AMD_RASTER','LAUNCHER_TEST','CAPTURE','PIPELINE_TEST','MESH_CHECK','COLLECT','LIVE','PORTABLE']]
+lib=core/'amd.dll'
+if '--control' in sys.argv:raise SystemExit('Only Polaris builds are supported.')
 if '--build' in sys.argv or '--probe' in sys.argv:
     probe='--probe' in sys.argv
+    if not probe:run(*flags,'tools/vkcheck.cpp','-o',core/'vkcheck.exe')
     import build_fragment
     build_fragment.generate(b,core/'spvtools')
     dst=b/'test-only.dll' if probe else lib
@@ -51,12 +48,12 @@ if '--package' in sys.argv:
     args=[]
     for f in assets:args+=['--add-data',str(core/f)+';'+str(Path(f).parent)]
     run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console',
-        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.','--name','GTX-Control' if control else 'DoomPascal-RX5000',*args,
-        '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/gtx_control.py' if control else 'tools/launcher.py')
+        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.','--name','DoomPascal-Polaris',*args,
+        '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/launcher.py')
 if '--zip' in sys.argv:
-    zipname='DoomPascal-RX5000-AMD-Lab-8.zip'
+    zipname='DoomPascal-Polaris-Lab-2.zip'
     with zipfile.ZipFile(zipname,'w',zipfile.ZIP_DEFLATED) as z:
-        z.write('dist/DoomPascal-RX5000.exe','DoomPascal-RX5000.exe')
+        z.write('dist/DoomPascal-Polaris.exe','DoomPascal-Polaris.exe')
         for n in [Path('README.md'),Path('README.ru.md'),*sorted(Path('licenses').glob('*.txt'))]:z.write(n,n.as_posix())
     with zipfile.ZipFile(zipname) as z:assert not z.testzip() and len(z.namelist())==10
     print(digest(Path(zipname)))

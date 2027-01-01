@@ -35,7 +35,7 @@ MESSAGES = {
 }
 
 ERRORS = {
-    'This lab requires a compatible Radeon RX 5000.':'Для этой сборки нужна совместимая видеокарта Radeon RX 5000.',
+    'This lab requires a compatible Radeon RX 470/480/570/580.':'Для этой сборки нужна совместимая видеокарта Radeon RX 470/480/570/580.',
     xbox.MISSING: 'Не найдена соответствующая установка Xbox / Microsoft Store. Войдите в приложение Xbox и проверьте установку DOOM.',
     xbox.CONTENT_MISSING: 'DOOM зарегистрирован, но подтвердить папку игры не удалось. Выберите папку Content (пункт 5) или проверьте установку в Xbox.',
     xbox.CHANGED: 'Пакет Xbox изменился во время подготовки. Перезапустите DoomPascal.',
@@ -138,7 +138,7 @@ def choose_folder():
 
 
 def main():
-    parser=argparse.ArgumentParser(allow_abbrev=False,description='RX 5000 AMD Lab 8 | Windows x64 | RT Off')
+    parser=argparse.ArgumentParser(allow_abbrev=False,description='AMD Polaris Lab 2 | Windows x64 | RT Off')
     actions=parser.add_mutually_exclusive_group()
     for flag in ('diagnose','restore','check'):
         actions.add_argument('--'+flag,action='store_true')
@@ -149,7 +149,7 @@ def main():
     parser.add_argument('--mode',choices=(1,2,3,4),type=int)
     args=parser.parse_args()
     action='diagnose' if args.diagnose else 'restore' if args.restore else 'check' if args.check else 'play'
-    print('DoomPascal | RX 5000 AMD Lab 8 | 0.6.0 | RT Off',flush=True)
+    print('DoomPascal | AMD Polaris Lab 2 | 0.6.0 | RT Off',flush=True)
     if action in ('restore','diagnose') and (args.game_dir or args.direct or args.steam or args.xbox):
         parser.error('Choose a game only for play or --check.')
     options={}
@@ -190,7 +190,7 @@ def main():
                     if not folder:continue
                     options['selection']=folder
                 options['lab_mode']=number
-                print('AMD Lab 8 | #'+str(number)+' | '+'FP16'+' | '+
+                print('AMD Polaris Lab 2 | #'+str(number)+' | '+'FP32'+' | '+
                       (text('parallel','параллельно') if number<4 else text('serial','по очереди')))
                 break
             print(text('Leave this window open until the original files are restored.',
@@ -205,7 +205,7 @@ def main():
             message = message.replace('Vulkan check timed out: ', 'Истекло время проверки Vulkan на этапе ')
         if RU and isinstance(exc, pascal.launcher_config.ConfigError):
             message = 'launcher.cfg: ' + exc.ru
-        command = 'DoomPascal-RX5000.exe'
+        command = 'DoomPascal-Polaris.exe'
         print('\n' + message.replace('DoomPascal.exe', command), flush=True)
         if pascal.STATE.exists():
             print(text(f'After closing the game, run {command} --restore.',

@@ -31,7 +31,7 @@ struct View {
         wchar_t root[MAX_PATH]{};
         auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",root,MAX_PATH);
         if(!n || n>=MAX_PATH-64)return;
-        wcscat(root,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-v12");
+        wcscat(root,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-polaris2");
         HANDLE h=CreateFileW(root,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         if(h==INVALID_HANDLE_VALUE)return;
         char token[32];DWORD got=0;
@@ -82,7 +82,7 @@ inline unsigned labMode(){
     const auto n=p?p[labOffset+mode]:0;
     return (n>=1 && n<=4)?unsigned(n):4u;
 }
-inline bool widenHalf(){return false;}
+inline bool widenHalf(){return true;}
 inline bool experiment(){
     auto ptr=counters();
     return ptr && (ptr[count+3]&1)!=0;

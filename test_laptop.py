@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     import pascal as p, gpucheck
     p.ROOT=base/'payload'
     shutil.copytree(root/'build/payload',p.ROOT)
-    lib=p.ROOT/'off-native.dll'
+    lib=p.ROOT/'amd.dll'
     shutil.copyfile(root/'build/test-only.dll',lib)
     lib.with_suffix('.sha256').write_text(p.digest(lib))
     # The local probe additionally accepts the laptop's 15e7. Never ship this DLL.
@@ -158,14 +158,14 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     opts=dict(selection=(None,game),no_intro=True,off=True)
     try:
         try:p.run('check',**opts)
-        except RuntimeError as e:assert 'RX 5000' in str(e)
+        except RuntimeError as e:assert 'RX 470/480/570/580' in str(e)
         else:raise AssertionError('Expected the actual laptop to be ineligible')
         assert initial==files()
         # Exercise the exact same launcher, shader queue, DAL and reporting code with the private probe only.
         def check(root,home,off,lab):
             verified,profile,nvidia=gpucheck.check_real(root,home,off=True,lab=False)
             assert profile=='rt_off' and not nvidia
-            return verified,'rt_off_native',False
+            return verified,'rt_off',False
         gpucheck.check_real=gpucheck.check
         with patch.object(gpucheck,'check',check):
             assert p.run('check',**opts)=='unverified'
@@ -186,7 +186,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert not flight['lost_thread_calls'] and not flight['frozen']
                 assert any(e['api']=='vkDestroyPipeline' and e.get('result')==0 for e in flight['recent'])
                 x=report['experiment']
-                assert report['lab']=='RX 5000 AMD Lab 8'
+                assert report['lab']=='AMD Polaris Lab 2'
                 assert x['game_format91']['queries']==1 and x['game_format91']['adjusted']
                 assert flight['as_build_sizes']==dict(device_lookups=1,device_resolved=1,calls=1)
                 assert flight['device_idle_windows'][0]['following'][0]['api']=='vkGetAccelerationStructureBuildSizesKHR'
@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert x['device_id']=='15e7' and x['game_proxy_seen'] and all(v==(key!='skip_intro' or mode!=2) for key,v in x['flags'].items())
                 assert x['mode']==mode and x['fp16_modules']==2
                 assert g['successful']==24 and not g['incomplete_count'] and g['startup_serial']==(mode==4)
-                assert report['processed']==0 and not report['errors'] and not g['malformed_lines']
+                assert x['precision']=='FP32' and report['shader_pass']=='rt_off' and report['processed']==2 and not report['errors'] and not g['malformed_lines']
                 target=x['target']
                 assert target['pair_seen']==16 and target['eligible']==target['entered']==target['returned']==16
                 assert target['applied']==0
@@ -217,7 +217,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert not x['launcher_format91']['queries']
                 print('PROCESS ms',report['direct_process_ms'],'POLL s',report['session_seconds'],flush=True)
                 assert all(c['result']==0 for c in g['target_calls'])
-                assert all(not stage['converted'] for entry in g['recent'] for item in entry['items'] for stage in item['stages'])
+                assert g['recent'] and all(stage['converted'] for entry in g['recent'] for item in entry['items'] for stage in item['stages'])
                 print('PASS MODE',mode,x['precision'],'serial',x['serial'],'converted',report['processed'],'cache',report['memory_hits'],'restored',flush=True)
-            assert len(list((p.HOME/'evidence').glob('RX5000-*.json')))==4
+            assert len(list((p.HOME/'evidence').glob('Polaris-Lab2-*.json')))==4
     finally:os.chdir(root)

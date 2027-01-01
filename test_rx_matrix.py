@@ -15,22 +15,28 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     subprocess.run([*flags,'tests/startup_interrupted.cpp','build/libreal.a','-o',exe],check=True)
     launcher=base/'idTechLauncher.exe'
     shutil.copyfile(exe,launcher)
-    for pci in ('731e','731f','7340','67df'):
+    supported=[('67df','Radeon (TM) RX 470 Graphics'),('67df','Radeon RX 480'),
+               ('67df','Radeon RX 570 Series'),('67df','Radeon RX 580 Series'),
+               ('6fdf','AMD Radeon RX 580 2048SP')]
+    excluded=[('731f','Radeon RX 5700 XT'),('15e7','AMD Radeon Graphics'),
+              ('67df','Radeon Pro 580'),('67df','Radeon RX 590'),('67ff','Radeon RX 570')]
+    for pci,card in supported+excluded:
+        ok=(pci,card) in supported
         with rtstats.session(queue,mode=1) as stats:
-            subprocess.run([launcher,pci],cwd=base,timeout=15,check=True)
+            subprocess.run([launcher,pci,card,str(int(ok))],cwd=base,timeout=15,check=True)
             fmt=stats.lab()['launcher_format91']
-            assert fmt['queries']==int(pci!='67df')
-            if pci!='67df':
-                assert fmt['adjusted'] and fmt['original']=='00000058' and fmt['reported']=='20000058'
+            assert fmt['queries']==int(ok)
+            if ok:assert fmt['adjusted'] and fmt['original']=='00000058' and fmt['reported']=='20000058'
             assert not stats.lab()['game_format91']['queries']
-    with rtstats.session(queue,mode=1) as stats:
-        subprocess.run([exe,'67df'],cwd=base,timeout=15,check=True)
-        assert not stats.lab()['game_format91']['queries']
-    print('PASS separate launcher probe and unaffected device in both processes',flush=True)
-    for pci in ('731e','731f','7340'):
+        if not ok:
+            with rtstats.session(queue,mode=1) as stats:
+                subprocess.run([exe,pci,card,'0'],cwd=base,timeout=15,check=True)
+                assert not stats.lab()['game_format91']['queries']
+    print('PASS separate launcher probe and excluded cards in both processes',flush=True)
+    for pci,card in supported:
         for mode in (1,2,3,4):
             with rtstats.session(queue,mode=mode) as stats:
-                subprocess.run([exe,pci],cwd=base,timeout=15,check=True)
+                subprocess.run([exe,pci,card,'1'],cwd=base,timeout=15,check=True)
                 flight=stats.flight()
                 assert flight['as_build_sizes']==dict(device_lookups=2,device_resolved=2,calls=1)
                 assert stats.lab()['game_format91']==dict(queries=2,original='00000058',reported='20000058',adjusted=True)
@@ -60,9 +66,9 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert correlated['last_calls_on_fault_thread'][-1]==s['incomplete'][0]
                 assert s['incomplete_count']==1 and s['incomplete'][0]['api']=='vkGetSwapchainImagesKHR'
                 assert not s['malformed_lines'] and g['started']==0
-        print('PASS mock',pci,'all 4 modes and early interruption',flush=True)
+        print('PASS mock',card,pci,'all 4 modes and early interruption',flush=True)
     # Call actual lab DLL from both processes with and without the launch flag.
-    shutil.copy2('build/payload/off-native.dll',base/'vulkan-1.dll')
+    shutil.copy2('build/payload/amd.dll',base/'vulkan-1.dll')
     src=base/'marker.cpp'
     src.write_text('''#include <windows.h>
 #include <cassert>

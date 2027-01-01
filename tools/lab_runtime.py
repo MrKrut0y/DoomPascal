@@ -17,23 +17,18 @@ SESSIONS=(('last-session-lab9-off.json','last-session-lab9.json') if CPU else
 def modes(t):
     if CPU:return {1:t('Standard launch','Стандартный запуск'),2:t('Skip intros','Без заставок'),
                    3:t('RT Off without intros','RT Off без заставок')}
-    if RX:return {
+    if RX or POLARIS:return {
         1:t('Generic vendor ID and AMD extension filter','Нейтральный ID производителя и фильтр расширений AMD'),
         2:t('Same as 1, with startup videos','Как в режиме 1, с заставками'),
         3:t('AMD extension filter only','Только фильтр расширений AMD'),
         4:t('Serial control','Контрольный запуск с последовательной сборкой')}
-    if POLARIS:return {
-        1:t('Fixed shading rate and Vulkan 1.3 sync','Фиксированная частота затенения и синхронизация Vulkan 1.3'),
-        2:t('Fixed shading rate only','Только фиксированная частота затенения'),
-        3:t('Vulkan 1.3 sync only','Только синхронизация Vulkan 1.3'),
-        4:t('Serial control without fixes','Контрольный запуск без исправлений')}
     auto=t('Standard launch (automatic profile)','Стандартный запуск (автопрофиль)')
     return {1:'RT Off',2:auto}
 
 def options(mode):
     if mode not in modes(lambda en,ru:en):raise ValueError('Invalid Lab mode')
     if CPU:return dict(no_intro=mode!=1,off=mode==3)
-    if RX or POLARIS:return dict(no_intro=not (RX and mode==2),off=True,lab_mode=mode)
+    if RX or POLARIS:return dict(no_intro=mode!=2,off=True,lab_mode=mode)
     return dict(no_intro=True,off=mode==1)
 
 # A single launcher can run several tests. Bind the report to the actual live
