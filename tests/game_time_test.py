@@ -37,7 +37,7 @@ def check_session():
         queue=Path(tmp)/'build/channel-v3'
         queue.mkdir(parents=True)
         with patch.object(rtstats,'game_activity',return_value=((15,60),True)),rtstats.session(queue) as s:
-            words=[0]*300
+            words=[0]*302
             words[0]=3
             struct.pack_into('<Q',s.view,8,1)
             offset=rtstats.LOG_OFFSET+rtstats.LOG_ID.size

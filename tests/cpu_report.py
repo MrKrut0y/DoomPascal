@@ -1,12 +1,13 @@
 from pathlib import Path
 import ctypes, json, os, sys, tempfile
 sys.path.insert(0, 'tools')
-import rtstats
+import rtstats, io, zipfile, issue_report
 
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
     dest=Path(tmp)/'evidence/cpu-063.json'
+    report=issue_report.Run(Path(tmp),'0.6.3-beta','gpu-check.txt','Direct',False,True)
     with rtstats.options("rt_off","auto",True,True,True), rtstats.session(queue) as s:
         f=ctypes.c_int64()
         assert ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(f))
@@ -14,7 +15,7 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         assert len({rtstats.fma_name(i) for i in range(240)})==240
         words+=[300,f.value//2000,f.value//10000,f.value//5000,4,f.value//10000,
                 f.value//2500,2,37,11]+[0]*240+[17,3]+[2,1,0,1,0,3,1,2,15,os.getpid(),53]+[0]*7
-        words+=[33,7,5,121,22,3]
+        words+=[33,7,5,121,22,3,1210,2130]
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)
@@ -23,6 +24,7 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         d=json.loads(dest.read_text())
         assert d['phase']=='running' and d['mode']=='avx_fallback'
         assert d['sampled_block_fma']==121 and d['sampled_saved_reads']==22 and d['sampled_new_fma_links']==3
+        assert d['emulated_vcvtps2ph']==1210 and d['emulated_vcvtph2ps']==2130
         assert d['emulated_fma3']==1200 and d['avoided_fma_exceptions']==900
         assert d["fma_links_across_sse"]==53
         assert d['exception_calls']==310 and d['handler_samples']==5
@@ -58,4 +60,11 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     assert 'pid' not in json.dumps(d)
     assert d['min_available_ram_mb']==min(i['available_ram_mb'] for i in d['recent_samples']+d['recent_windows'])
     assert d['extended_fma_links']==33 and d['chains_over_16']==7 and d['chains_at_32']==5
+    info=report.collect('restored')
+    info['cpu_test']='12/12 PASS'
+    with zipfile.ZipFile(io.BytesIO(issue_report.archive(info))) as z:
+        counts=json.loads(z.read('cpu.json'))
+        assert counts['emulated_vcvtps2ph']==1210 and counts['emulated_vcvtph2ps']==2130
+        assert b'CPU test 12/12 PASS' in z.read('system.txt')
+    print('PASS CPU Preview 2 counters and test status in report ZIP')
     print('PASS sampled timing, counter offsets, refresh, available RAM and final history')

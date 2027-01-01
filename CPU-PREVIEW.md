@@ -1,4 +1,14 @@
-# CPU Preview for issue #20
+# CPU Preview 2 for issue #20
+
+This Windows build adds F16C fallback for AVX-only processors such as the Core i7-2600. It handles VEX-encoded VCVTPS2PH and VCVTPH2PS with XMM and YMM inputs or outputs. The original issue report contained `c4 e3 79 1d c0 00` (an in-place VCVTPS2PH). The CPU test includes those exact bytes.
+
+Extract the ZIP into a separate folder. Open **DoomPascal.exe**, check the **CPU Preview 2** title and click **Run CPU test**. The expected result is **12/12 PASS**. Keep **CPU fallback · Auto** enabled on AVX-only systems. After a launch, use **Save report**. The archive's `cpu.json` includes `emulated_vcvtps2ph` and `emulated_vcvtph2ps` for the game session. The standalone CPU test does not increment either game counter.
+
+The emulator leaves unmasked SIMD exceptions to the normal Windows exception path. Memory destinations must fit within a single committed read/write region. It never changes page protections. Automatic selection on AVX2 systems and the Linux build are unchanged.
+
+The standalone tests use a Windows exception marker on hardware with F16C. The separate `tests/f16c_values.cpp` comparison against hardware covered all 65,536 half inputs, rounding modes, NaNs, denormals and status flags. All 2,590,272 value and flag comparisons matched. A successful test does not establish that the game will start on the i7-2600.
+
+## Previous CPU Preview
 
 Local Windows experiment based on 0.6.3 Beta, commit `30082c2`. The automatic CPU selection is unchanged. An AVX2 machine takes the normal hardware path. Use the same game build and graphics settings for both runs and save each report before the next run.
 

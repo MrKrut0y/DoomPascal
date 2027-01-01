@@ -4,7 +4,7 @@
 #include <cstdint>
 
 namespace cpu_lab {
-enum class Kind { invalid, fma, integer, broadcast, gather, bmi, movbe };
+enum class Kind { invalid, fma, integer, broadcast, gather, bmi, movbe, ps2ph, ph2ps };
 struct Op {
     unsigned dst=0,lhs=0,rhs=0,size=0;
     Kind kind=Kind::invalid;
@@ -103,6 +103,13 @@ inline bool decode(const unsigned char* p,unsigned size,Op& op) noexcept {
         op.dst=((m>>3)&7)|((flags&4)<<1);
         op.kind=Kind::movbe;op.bytes=(flags&8)?8:small?2:4;
         b=(flags&1)<<3;x=(flags&2)<<2;
+    }else if((op.map==3 && op.code==0x1d) || (op.map==2 && op.code==0x13)){
+        // F16C requires VEX.66.W0 and reserved vvvv=1111 (decoded lhs=0).
+        if(op.pp!=1 || op.wide || op.lhs)return false;
+        immediate=op.map==3;
+        op.kind=immediate?Kind::ps2ph:Kind::ph2ps;
+        op.bytes=op.width/2;
+        // PS2PH: ModRM.reg is the source, ModRM.r/m is the destination.
     }else if(op.map==2 && op.pp==1 && op.code>=0x96 && op.code<=0xbf && (op.code&15)>=6){
         op.kind=Kind::fma;
         if((op.code&15)>=9 && (op.code&1)){

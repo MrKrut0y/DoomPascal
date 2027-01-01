@@ -29,6 +29,12 @@ for w in ['','d']:
             add(f'{op} r10{w},{r},r11{w}',0x841 if op=='bextr' else 0x8c1 if op=='bzhi' else 0x8d5)
         add(f'andn r10{w},r11{w},{r}',0x8c1)
 for w in ['','d','w']:add(f'movbe r10{w},[rcx+rax*2+8]')
+for width in ('xmm','ymm'):
+    for imm in (0,1,2,3,4,255):
+        for dst in ('xmm2','xmm3'):
+            add(f'vcvtps2ph {dst},{width}2,{imm}')
+    for src in ('xmm3','xmm2','[rcx+rax*2+3]'):
+        add(f'vcvtph2ps {width}3,{src}')
 start_gaps=len(cases)
 for gap in ('vmovaps xmm2,xmm3','vmovups xmm4,xmm3','vmovdqa xmm4,xmm3',
             'vmovdqu xmm3,xmm4','vshufps xmm2,xmm3,xmm4,147','vpshufd xmm4,xmm3,177',
@@ -114,7 +120,7 @@ ret
 body+='Trial trials[]={'+',\n'.join(rows)+'};\n'
 body+=r'''
 int main(){
- if(!__builtin_cpu_supports("avx2")||!__builtin_cpu_supports("fma")||
+ if(!__builtin_cpu_supports("f16c")||!__builtin_cpu_supports("avx2")||!__builtin_cpu_supports("fma")||
     !__builtin_cpu_supports("bmi2")||!__builtin_cpu_supports("bmi")||
     !__builtin_cpu_supports("movbe"))return 2;
  LONG64 stats[cpu_lab::field_count]{};

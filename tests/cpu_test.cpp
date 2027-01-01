@@ -7,6 +7,7 @@
 #include <array>
 #include <cassert>
 using TestVec=std::array<uint32_t,8>;
+#include "half_checks.hpp"
 
 // This marker and the bridge exist only in the separate test program.
 // On AVX-only hardware the test executes the real AVX2 instruction and faults there.
@@ -85,6 +86,16 @@ asm(".text\nrun_compare:\n"
 
 static LONG CALLBACK bridge(EXCEPTION_POINTERS* p){
     auto addr=p->ExceptionRecord->ExceptionAddress;
+    if(p->ExceptionRecord->ExceptionCode==EXCEPTION_ILLEGAL_INSTRUCTION){
+        for(auto& step:half_trials)if(addr==step.marker){
+            auto record=*p->ExceptionRecord;
+            record.ExceptionAddress=step.code;
+            p->ContextRecord->Rip=uintptr_t(step.code);
+            EXCEPTION_POINTERS event{&record,p->ContextRecord};
+            if(cpu_lab::on_fault(&event)!=EXCEPTION_CONTINUE_EXECUTION)std::abort();
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
+    }
     if(p->ExceptionRecord->ExceptionCode!=EXCEPTION_ILLEGAL_INSTRUCTION ||
        (addr!=&sse_marker && addr!=&interleave_marker && addr!=&marker && addr!=&fmarker && addr!=&chain_marker && addr!=&mix_marker && addr!=&load_marker && addr!=&bit_marker))return EXCEPTION_CONTINUE_SEARCH;
     auto record=*p->ExceptionRecord;
@@ -133,7 +144,8 @@ int main(){
     if(!hw && stats[state]!=enabled){std::puts("AVX or Windows extended state unavailable");return 2;}
     std::puts(hw?"AVX2=yes, using a test-only exception marker":"AVX2=no, using the real processor exception");
     PVOID test=nullptr;
-    if(hw || hf){
+    const bool h16=__builtin_cpu_supports("f16c");
+    if(hw || hf || h16){
         image=GetModuleHandleW(nullptr);
         counters=stats;
         test=AddVectoredExceptionHandler(1,bridge);
@@ -198,7 +210,7 @@ int main(){
         if(output[i]!=(i<4?0x423c0000u:0u))return 7; // 2 -> 5 -> 11 -> 23 -> 47
     if(stats[batched]!=15360 || stats[fmas]!=count_before+40960 ||
        stats[unknown] || stats[bad_context] || !stats[timed])return 8;
-    static_assert(field_count==300);
+    static_assert(field_count==302);
     if(stats[exceptions]+stats[batched]!=stats[fmas]+stats[handled] ||
        !stats[form_base+12*8+2] || !stats[cache_hits] || !stats[hot_samples]){
         std::puts("FAIL instruction cache or timing coverage");return 9;
@@ -265,6 +277,7 @@ int main(){
     if(stats[exceptions]-calls!=4096 || stats[fmas]-before!=12288 ||
        stats[legacy_links]-links!=8192 || stats[extended_links]<4096 ||
        stats[unknown] || stats[bad_context])return 18;
+    if(!check_half(stats,h16)){std::puts("FAIL F16C conversion or exception counters");return 20;}
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);

@@ -11,6 +11,7 @@ import issue_report as reports
 import report_files
 import build_catalog as builds
 
+CPU_TESTS=12
 BG='#222324'
 BAR='#1c1d1e'
 FG='#f3f3f3'
@@ -46,7 +47,7 @@ class Window:
         self.mode=tk.IntVar(value=1)
         self.mode.trace_add('write',lambda *_:self.describe())
         self.scale=root.winfo_fpixels('1i')/96
-        root.title('DoomPascal '+self.version.replace('-beta',' Beta')+' | CPU Preview')
+        root.title('DoomPascal '+self.version.replace('-beta',' Beta')+' | CPU Preview 2')
         root.configure(bg=BG)
         root.resizable(False,False)
         root.option_add('*Font','{Segoe UI} 10')
@@ -603,7 +604,7 @@ class Window:
                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
             output=test.stdout.decode('ascii','replace')
             count=sum(line.startswith('PASS ') for line in output.splitlines())
-            return count,test.returncode==0 and count==10,output
+            return count,test.returncode==0 and count==CPU_TESTS,output
         self.begin('cpu-test',run)
 
     def progress(self,event,args):
@@ -623,7 +624,7 @@ class Window:
         self.describe()
         if kind=='cpu-test':
             count,ok,output=value if not exc else (0,False,'')
-            self.cpu_check=f'{count}/10 PASS' if ok else f'Failed after {count}/10'
+            self.cpu_check=f'{count}/{CPU_TESTS} PASS' if ok else f'Failed after {count}/{CPU_TESTS}'
             self.test_text.config(text=self.cpu_check,fg='#91cd97' if ok else '#ffc486')
             if not ok:self.error(exc or RuntimeError(output[-1400:] or 'CPU test failed'))
             return

@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
     with rtstats.session(queue) as stats:
-        assert (queue/'profile-cpu-preview').is_file()
+        assert (queue/'profile-cpu-preview2').is_file()
         assert struct.unpack_from('<4Q',stats.view,rtstats.COUNTERS.size)==(1,0,0,1024)
         assert stats.finish()['fps_limit']==0
     assert not list(queue.iterdir())

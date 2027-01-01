@@ -29,7 +29,7 @@ SHADER_ROWS=1024
 SHADER=struct.Struct('<4Q')
 COUNTERS = struct.Struct('<'+'Q'*len(FIELDS))
 
-CPU=struct.Struct("<300Q")
+CPU=struct.Struct("<302Q")
 FILL_REASONS=('inserted','split_inserted','already_present','changed','busy','full','ineligible','boundary')
 kernel=ctypes.WinDLL('kernel32')
 user=ctypes.WinDLL('user32')
@@ -130,6 +130,7 @@ class Session:
                           3:'avx_fallback',4:'handler_unavailable'}.get(state,'unknown'),
                     emulated_vpcmpeqd=handled,emulated_fma3=fma,emulated_other_avx2=avx2,
                     emulated_bmi=bmi,emulated_movbe=movbe,
+                    emulated_vcvtps2ph=result[300],emulated_vcvtph2ps=result[301],
                     unsupported=unknown,missing_context_or_operand=invalid,
                     unknown_instruction_windows=samples,
                     exception_calls=calls,avoided_fma_exceptions=extra,
@@ -183,6 +184,7 @@ class Session:
         if final or report['mode']=='avx_fallback':
             print('DoomPascal CPU',report['mode'],'| VPCMPEQD:',report['emulated_vpcmpeqd'],
                   '| FMA3:',report['emulated_fma3'],'| AVX2 other:',report['emulated_other_avx2'],
+                  '| F16C:',report['emulated_vcvtps2ph']+report['emulated_vcvtph2ps'],
                   '| BMI:',report['emulated_bmi'],'| MOVBE:',report['emulated_movbe'],
                   '| unsupported:',report['unsupported'],'| context/operand errors:',
                   report['missing_context_or_operand'],'| saved:',report['avoided_fma_exceptions']+report['avoided_avx2_exceptions'],
@@ -260,7 +262,7 @@ class Session:
 
 @contextmanager
 def session(queue,native=False,baseline=False):
-    locator=queue/'profile-cpu-preview'
+    locator=queue/'profile-cpu-preview2'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
     profile,requested,diagnostic,cpu_auto,polaris=_runtime.get()

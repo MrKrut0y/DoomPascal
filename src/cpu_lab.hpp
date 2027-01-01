@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include "vector_apply.hpp"
+#include "f16c.hpp"
 #include "cpu_cache.hpp"
 #include "packed_fma.hpp"
 #include "register_gap.hpp"
@@ -14,8 +15,9 @@ enum Field { state, handled, unknown, bad_context, fmas, vectors, bmis, swaps, f
     cache_hits, lookup_ticks, operand_ticks, math_ticks, hot_samples, hot_lookup_ticks,
     peak_ticks, slow_samples, packed_samples, gap_samples, form_base, avx_grouped=form_base+240, memory_gap_samples,
     fill_base, split_hits=fill_base+8, process_id, legacy_links, plan_samples, present_gaps_50, present_gaps_100, present_gaps_250, present_gaps_500, present_gaps_1000, gap_ticks,
-    extended_links, wide_chains, full_chains, block_ops, merged_reads, new_links, field_count };
-static_assert(unsigned(Fill::boundary)==7 && field_count==300);
+    extended_links, wide_chains, full_chains, block_ops, merged_reads, new_links,
+    half_packs,half_expands,field_count };
+static_assert(unsigned(Fill::boundary)==7 && field_count==302);
 constexpr unsigned max_chain=32,max_gap=10,max_cached_gaps=48;
 
 inline LONG64 stamp() noexcept {
@@ -55,6 +57,7 @@ inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* ch
         high=static_cast<M128A*>(LocateXStateFeature(&c,XSTATE_AVX,&n));
         if (!high || n<16*sizeof(M128A)) return false;
     }
+    if(o.kind==Kind::ps2ph || o.kind==Kind::ph2ps)return convert_half(c,o,high,mask);
     auto read=[&](unsigned id){
         Vec value{};
         std::memcpy(value.v,c.FltSave.XmmRegisters+id,16);
@@ -300,7 +303,8 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
         InterlockedIncrement64(counters+bad_context);
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    const auto category=op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
+    const auto category=op.kind==Kind::ps2ph?half_packs:op.kind==Kind::ph2ps?half_expands:
+        op.kind==Kind::bmi?bmis:op.kind==Kind::movbe?swaps:
         op.kind==Kind::fma?fmas:(op.map==1 && op.code==0x76)?handled:vectors;
     const auto extra=op.kind==Kind::fma ? adjacent(c,left-op.size,sample,&chain,hit && op.size<page_left(uintptr_t(p))) : 0;
     if(op.kind==Kind::integer && op.width==32 && op.map==1){
