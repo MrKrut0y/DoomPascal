@@ -26,7 +26,7 @@ fragment_shading_rate raster calls unresolved
 """.split())
 ARRAYS={'incomplete','recent','last_nonzero','pending','last_errors','items','stages'}
 STRINGS={
-    'api':r'vk[A-Za-z0-9_]{2,100}', 'version':r'[0-9.]{3,16}',
+    'api':r'vk[A-Za-z0-9_]{2,100}', 'version':r'[0-9.]{3,16}(?:-beta)?',
     'pci':r'[0-9a-f]{4}:[0-9a-f]{4}', 'direct_exit':r'0x[0-9A-Fa-f]{8}',
     'mode':r'rt-performance|rt-baseline|fifo-keep',
     'shader_pass':r'rt_off_native|rt_off|base',
@@ -149,7 +149,7 @@ def events(rows):
 def make_archive(summary,gpu,info):
     timeline=events(info.get('_events'))
     lines=['DoomPascal launcher']
-    for k in ('version','launched','method','profile','skip_intros','requested_rt_off'):
+    for k in ('version','launched','method','profile','skip_intros','requested_rt_off','diagnostics','cpu_auto','polaris','fg_guard'):
         if k in info:lines.append(f'{k}={info[k]}')
     lines.extend('stage='+s for s in timeline)
     for k in ('result','error_code','win32_error','game_exit','probe_reason','check_error'):
@@ -162,6 +162,8 @@ def make_archive(summary,gpu,info):
         'doom-vk.log':vulkan_log(info.get('_log')),
         'launcher.log':'\n'.join(lines)+'\n'
     }
+    for key,name in [('_cpu','cpu.json'),('_freeze','freeze.json')]:
+        if isinstance(info.get(key),dict):parts[name]=json.dumps(info[key],ensure_ascii=True,indent=2)+'\n'
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as z:
         for name,value in parts.items():z.writestr(name,value.encode('utf8'))

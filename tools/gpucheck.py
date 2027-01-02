@@ -8,8 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION='0.6.2'
-REPORT='gpu-check-062.txt'
+VERSION='0.6.4-beta'
+REPORT='gpu-check-064.txt'
 
 # Windows x64 Vulkan Loader 1.3.300.0, Microsoft symbol server:
 # https://msdl.microsoft.com/download/symbols/vulkan-1.dll/69054FB915f000/vulkan-1.dll
@@ -127,7 +127,7 @@ def probe_output(raw,lines):
         elif re.fullmatch(r'probe_gpu=\d{1,2}',line):
             gpu=line
         elif line.startswith(('GPU ','vram_mib=','loader_api=','RT_pipeline=','status=','rt_off_available=',
-                              'rx5000_fp16=','fragment_shading_rate_ext=','device_error=','gpu_count=','win32_error=',
+                              'rx5000_fp16=','polaris_off=','cpu_support=','fragment_shading_rate_ext=','device_error=','gpu_count=','win32_error=',
                               'instance_error=','vk_result=')):
             lines.append(line[:512])
             result=re.search(r'(?:instance_error|vk_result|VkResult)=(-?\d{1,11})$',line)

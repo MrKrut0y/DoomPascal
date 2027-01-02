@@ -28,11 +28,11 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         for baseline in (True,False):
             busy.side_effect=[False,False,True,False]
             assert p.run('play',no_intro=True,baseline=baseline)=='restored'
-            install.assert_called_with(home,'trusted','native_rt',True)
+            install.assert_called_with(home,'trusted','native_rt',True,fg_guard=False)
             proc.assert_called_with([home/'steam.exe','-applaunch','3017860','+com_skipIntroVideo','1'],cwd=home)
             assert not prep.called and not list(queue.iterdir())
             log='rt-baseline' if baseline else 'rt-performance'
-            report=json.loads((home/'evidence'/(log+'.json')).read_text())
+            report=json.loads((home/'evidence'/('064-'+log+'.json')).read_text())
             assert report['mode']==log and report['profile']['modified']==0
         check.return_value=('trusted','pascal',True)
         busy.side_effect=[False]

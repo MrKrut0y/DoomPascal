@@ -79,5 +79,63 @@ class ConfigTests(unittest.TestCase):
                 self.assertNotIn('private', message)
 
 
+class MergeTests(unittest.TestCase):
+    def merge(self,original,edit,*,driver=None,legacy=False):
+        applied=cfg.prepare(original,True,nvidia_version=driver)
+        current=edit(applied)
+        digest=hashlib.sha256(applied).hexdigest()
+        result=cfg.merge(original,digest,current,applied=None if legacy else applied)
+        self.assertEqual(cfg.merge(original,digest,result,applied=applied),result)
+        return result
+
+    def test_external_change_old_sessions(self):
+        for eol in (b'\r\n',b'\n'):
+            for end in (eol,b''):
+                for driver in (58129,58278,None):
+                    data=codecs.BOM_UTF8+fixture().replace(b'\n',eol)+end
+                    note=b'// mod'+eol
+                    with self.subTest(driver=driver,eol=eol,end=end):
+                        self.assertEqual(self.merge(data,lambda b:b.replace(b'rgl_showOBSWarning 0',b'rgl_showOBSWarning 1'),driver=driver,legacy=True),
+                                         data.replace(b'rgl_showOBSWarning 0',b'rgl_showOBSWarning 1'))
+                        self.assertEqual(self.merge(data,lambda b:b+note,driver=driver,legacy=True),
+                                         data.rstrip(b'\r\n')+eol+note)
+
+    def test_same_key_conflict(self):
+        before=fixture()+b'\n'+cfg.HAGS+b' 1\n'
+        for driver in (58129,58278):
+            result=self.merge(before,lambda b:b.replace(str(driver).encode(),b'57000'),driver=driver)
+            self.assertEqual(result,before.replace(b'59636',b'57000'))
+        self.assertEqual(self.merge(fixture(),lambda b:b.replace(cfg.HAGS+b' 0',cfg.HAGS+b' 1')),before)
+        self.assertEqual(self.merge(before,lambda b:b.split(cfg.HAGS)[0]),fixture()+b'\n')
+
+    def test_format_and_order(self):
+        data=fixture().replace(b'59636',b'059636')+b'\n'+cfg.HAGS+b' 1'
+        def edit(b):
+            lines=b.replace(b'58278',b'"58278" // ext').splitlines()
+            return codecs.BOM_UTF8+b'\r\n'.join(reversed(lines))+b'\r\nrgl_validateLayers 1\r\n'
+        self.assertEqual(self.merge(data,edit),edit(data.replace(b'059636',b'"059636" // ext')))
+
+    def test_preserve_comments_and_extra_settings(self):
+        data=fixture()+b'\n'
+        extra=b'// '+cfg.NVIDIA+b' 58278\nrgl_anotherMod 25\n'
+        result=self.merge(data,lambda b:b.rstrip()+b' // keep\n'+extra)
+        self.assertEqual(result,data+b'// keep\n'+extra)
+        with self.assertRaises(cfg.ConfigError):
+            cfg.prepare(result,True)  # launch policy stays strict
+
+    def test_untrusted_or_invalid(self):
+        data=fixture()
+        active=cfg.prepare(data,True)
+        digest=hashlib.sha256(active).hexdigest()
+        for bad in (b'',active+b'\x00',active+b'x'*cfg.LIMIT,active+b'rgl_minNvidiaDriverVersion 1',
+                    active+b'rgl_showHAGSStartupWarning 0',active+b'rgl_MINNVIDIADRIVERVERSION 1',
+                    active+b'rgl_showHAGSStartupWarning invalid',active+b'exec command'):
+            with self.assertRaises(cfg.ConfigError):
+                cfg.merge(data,digest,bad,applied=active)
+        with self.assertRaises(cfg.ConfigError):
+            cfg.merge(data,'0'*64,active,applied=active)
+        self.assertEqual(cfg.merge(data,digest,active,applied=b'stale'),data)
+
+
 if __name__ == '__main__':
     unittest.main()

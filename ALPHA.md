@@ -1,8 +1,8 @@
-# DoomPascal 0.6.2 · Windows x64 and Linux (Wine/Proton)
+# DoomPascal 0.6.4 Beta · Windows x64 and 0.6.2 · Linux (Wine/Proton)
 
 [English installation guide](README.md) · [Инструкция на русском](README.ru.md)
 
-For Linux x86-64, see [Steam and Proton](README.md#launching-through-steam-and-proton) or [choose a game folder](README.md#choosing-a-game-folder-on-linux) for direct launch with Wine or umu-run. Each game launch checks for updates in the background. See [Linux notifications and settings](README.md#update-checks-on-linux) for desktop and terminal options. Both launchers check for AVX2 and select a GPU profile. Missing AVX2 triggers a warning. Intel support is experimental. Compatible GTX, RTX, Radeon and Intel Arc cards can opt into RT Off with Vulkan 1.3. Selected Radeon cards on Linux also have a Mesa RADV fallback.
+For Linux x86-64, see [Steam and Proton](README.md#launching-through-steam-and-proton) or [choose a game folder](README.md#choosing-a-game-folder-on-linux) for direct launch with Wine or umu-run. Each game launch checks for updates in the background. See [Linux notifications and settings](README.md#update-checks-on-linux) for desktop and terminal options. Both launchers check for AVX2 and select a GPU profile. On Windows, selected instructions are emulated on CPUs with AVX but no AVX2 by default. Intel support is experimental. Compatible GTX, RTX, Radeon and Intel Arc cards can opt into RT Off with Vulkan 1.3. Selected Radeon cards on Linux also have a Mesa RADV fallback.
 
 Run `DoomPascal.exe --diagnose` to check GPUs before launching. See the [Windows GPU reports](README.md) for results on the GTX 1650 (4 GB), GTX 1080, GTX 1080 Ti and RTX 3070. Other GPUs and Proton remain experimental.
 
@@ -13,7 +13,7 @@ Open **DoomPascal.exe**. Start Steam for Steam mode. Click **Browse…** to sele
 - `DoomPascal.exe --rt-off` selects RT Off for a single launch.
 - `DoomPascal.exe --no-intro` starts the game without startup videos.
 - `DoomPascal.exe --check` checks local files without starting the game.
-- `DoomPascal.exe --restore` restores the original files after an interruption. Close DOOM and its launcher first.
+- `DoomPascal.exe --restore` recovers interrupted sessions and keeps unrelated edits to `launcher.cfg`. Close DOOM and its launcher first.
 
 During play, the launcher places a proxy and a local copy of the system Vulkan loader beside the game and, in Steam mode only, adjusts `launcher.cfg` for Pascal and RT Off on older NVIDIA cards. It does not edit the system loader or game executables. Backups and shader data remain in `%LOCALAPPDATA%\DoomPascalAlpha1`. Keep them private and retain them until recovery is complete.
 

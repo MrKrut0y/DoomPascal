@@ -7,7 +7,7 @@ from pathlib import Path
 import promote, translate as tr, preload, rtstats
 from gameprocess import processes
 import gpucheck, launcher_config, installations
-import pipeline_trace
+import pipeline_trace, fg4
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path.cwd()))
 HOME = Path(os.environ['LOCALAPPDATA']) / 'DoomPascalAlpha1'
@@ -33,11 +33,13 @@ def digest(path):
     with path.open('rb') as file:
         return hashlib.file_digest(file,'sha256').hexdigest()
 
-def atomic(path, data):
+def atomic(path, data, *, expected=None):
     tmp = path.with_name(path.name+'.pascal-tmp')
     with tmp.open('xb') as f:
         f.write(data)
     try:
+        if expected is not None:
+            demand(digest(path)==expected,'File changed during recovery: '+path.name)
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -77,7 +79,20 @@ def inspect(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,
         return launcher_config.read(game/CFG,patch=True,nvidia_version=nvidia_version)
     return None
 
-def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None,nvidia_version=None):
+def guard_files(game):
+    for name in (fg4.LOADER,fg4.ORIGINAL,fg4.PROVIDER):
+        path=game/name
+        demand(not path.is_symlink() and path.resolve().is_relative_to(game.resolve()),'Unexpected FidelityFX link')
+    demand(not (game/fg4.ORIGINAL).exists(),'Existing FSR backup. Disable the FSR guard.')
+    demand(digest(game/fg4.LOADER)==fg4.KNOWN_LOADER and digest(game/fg4.PROVIDER)==fg4.KNOWN_PROVIDER,
+           'Unverified FidelityFX version. Disable the FSR guard.')
+    data=(ROOT/'fg4.dll').read_bytes()
+    demand(hashlib.sha256(data).hexdigest()==(ROOT/'fg4.sha256').read_text().strip(),'FSR guard package mismatch.')
+    original=(game/fg4.LOADER).read_bytes()
+    demand(hashlib.sha256(original).hexdigest()==fg4.KNOWN_LOADER,'FidelityFX loader changed.')
+    return {fg4.ORIGINAL:original,fg4.LOADER:data}
+
+def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,package=None,nvidia_version=None,fg_guard=False):
     config=inspect(game,verified,profile,nvidia,direct_hash=direct_hash,package=package,nvidia_version=nvidia_version)
     files={REAL:(SYSTEM/DLL).read_bytes()}
     if config is not None:
@@ -85,16 +100,23 @@ def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,
         files[CFG]=new
     files[DLL]=(ROOT/(LIBS[profile]+'.dll')).read_bytes()
     demand(hashlib.sha256(files[REAL]).hexdigest()==(verified or (ROOT/'loader.sha256').read_text().strip()),'Vulkan loader changed.')
+    if fg_guard:files.update(guard_files(game))
     plans={}
     for name,data in files.items():
         target=game/name
         before=digest(target)
+        if name==fg4.ORIGINAL:demand(before is None,'Existing FSR backup. Disable the FSR guard.')
+        if name==fg4.LOADER:demand(before==fg4.KNOWN_LOADER,'FidelityFX loader changed.')
         if name==CFG:
             demand(before==hashlib.sha256(orig).hexdigest(),'File changed during setup: '+name)
         if before:
             atomic(HOME/target.name,orig if name==CFG else target.read_bytes())
             demand(digest(HOME/target.name)==before,'Backup failed')
         plans[name]=[before,hashlib.sha256(data).hexdigest()]
+    if CFG in plans and plans[CFG][0]!=plans[CFG][1]:
+        # Keep session.json compatible with older builds. The extra snapshot
+        # lets us identify even a custom driver cap after a same-key edit.
+        atomic(HOME/'launcher.cfg.applied',files[CFG])
     atomic(STATE,json.dumps([str(game),plans]).encode())
     for name,data in files.items():
         before,after=plans[name]
@@ -103,15 +125,51 @@ def install(game,verified=None,profile='pascal',nvidia=False,*,direct_hash=None,
             atomic(game/name,data)
         demand(digest(game/name)==after,'Install failed')
 
+def restore_config(target,before,after,now):
+    if now==before:
+        return
+    backup=HOME/'launcher.cfg'
+    demand(before and not backup.is_symlink() and backup.is_file(),'Backup mismatch: '+CFG)
+    with backup.open('rb') as stream:
+        original=stream.read(launcher_config.LIMIT+1)
+    demand(len(original)<=launcher_config.LIMIT and hashlib.sha256(original).hexdigest()==before,
+           'Backup mismatch: '+CFG)
+    result=original
+    if now!=after:
+        if now is None:
+            raise launcher_config.ConfigError('file missing during recovery', 'файл отсутствует при восстановлении')
+        with target.open('rb') as stream:
+            current=stream.read(launcher_config.LIMIT+1)
+        if len(current)>launcher_config.LIMIT:
+            raise launcher_config.ConfigError('file too large', 'слишком большой файл')
+        demand(hashlib.sha256(current).hexdigest()==now,'File changed during recovery: '+target.name)
+        snapshot=HOME/'launcher.cfg.applied'
+        applied=None
+        if not snapshot.is_symlink() and snapshot.is_file():
+            with snapshot.open('rb') as stream:
+                applied=stream.read(launcher_config.LIMIT+1)
+        result=launcher_config.merge(original,after,current,applied=applied)
+    expected=hashlib.sha256(result).hexdigest()
+    if expected!=now:
+        atomic(target,result,expected=now)
+    demand(digest(target)==expected,'Restore failed: '+CFG)
+
+
 def restore(game):
     if not STATE.exists():
         return
     saved,plans=json.loads(STATE.read_text())
     # Older sessions always tracked launcher.cfg, even when it was left unchanged.
-    demand(Path(saved)==game and isinstance(plans,dict) and set(plans) in ({DLL,REAL},{DLL,REAL,CFG}),
+    allowed=({DLL,REAL},{DLL,REAL,CFG})
+    guarded={fg4.ORIGINAL,fg4.LOADER}
+    demand(Path(saved)==game and isinstance(plans,dict) and set(plans) in (*allowed,*(s|guarded for s in allowed)),
            'Backup belongs to a different installation')
     demand(not busy(),'Close the game first and run DoomPascal.exe --restore.')
-    for name in [DLL,CFG,REAL]:
+    if fg4.LOADER in plans:
+        demand(plans[fg4.LOADER][0]==fg4.KNOWN_LOADER and plans[fg4.ORIGINAL]==[None,fg4.KNOWN_LOADER],
+               'Invalid FSR recovery record.')
+    # Finish restoring both DLLs even if the config requires manual attention.
+    for name in [fg4.LOADER,fg4.ORIGINAL,DLL,REAL,CFG]:
         if name not in plans:
             continue
         before,after=plans[name]
@@ -120,6 +178,9 @@ def restore(game):
         target=game/name
         demand(not target.is_symlink() and target.resolve().is_relative_to(game.resolve()),'Unexpected link')
         now=digest(target)
+        if name==CFG:
+            restore_config(target,before,after,now)
+            continue
         if now==before:
             continue
         demand(now==after,'External changes detected, preserving '+name)
@@ -215,7 +276,7 @@ def off_snapshot(stats,elapsed,loaded,warm,total,cached,errors,pending):
                     preloaded=loaded,memory_hits=warm,requests=total,file_hits=cached,
                     errors=errors,processed=warm+total,pending_requests=pending,
                     graphics_pipelines=graphics,vulkan_startup=startup)
-        atomic(HOME/'evidence/last-session-off.json',json.dumps(report,indent=2).encode())
+        atomic(HOME/'evidence/last-session-064-off.json',json.dumps(report,indent=2).encode())
         return True
     except (OSError,ValueError):
         return False
@@ -272,6 +333,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                 notify('running',total+warm,cached+warm,errors)
             if now-last>1:
                 last=now
+                stats.progress(tr.queue,now-start)
                 if not log_sent:
                     pid,tick=stats.graphics_log()
                     if pid and tick:
@@ -284,7 +346,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                     if tr.raster and now-start>=next_snapshot and not stats.presents():
                         next_snapshot=now-start+30
                         if off_snapshot(stats,now-start,loaded,warm,total,cached,errors,len(pending)) and not announced:
-                            notify('snapshot',str(HOME/'evidence/last-session-off.json'))
+                            notify('snapshot',str(HOME/'evidence/last-session-064-off.json'))
                             announced=True
                     if not active:
                         notify('running',total+warm,cached+warm,errors)
@@ -310,9 +372,9 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         pipeline_trace.report(*stats.graphics_log(),startup=devices)
                         report['device_commands']=devices.get('device_commands',{})
                     payload=json.dumps(report,indent=2).encode()
-                    atomic(HOME/'evidence'/('last-session-off.json' if tr.raster else 'last-session-062.json'),payload)
+                    atomic(HOME/'evidence'/('last-session-064-off.json' if tr.raster else 'last-session-064.json'),payload)
                     if tr.raster and not report['profile']['present']:
-                        notify('no_frame',str(HOME/'evidence'/'last-session-off.json'))
+                        notify('no_frame',str(HOME/'evidence'/'last-session-064-off.json'))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
                         raise RuntimeError('Direct launch ended early. Check the game client and installation.')
                     notify('summary',warm,cached,total-cached-errors,errors)
@@ -347,6 +409,7 @@ def native_session(launch,notify,baseline):
                     notify('vk_log',pid,tick)
                     log_sent=True
             elapsed=time.monotonic()-start
+            stats.progress(tr.queue,elapsed)
             samples.append([round(elapsed,3),stats.presents()])
             running=game_running(child,elapsed)
             if running is None:
@@ -361,8 +424,8 @@ def native_session(launch,notify,baseline):
                 if child is not None and isinstance(child.poll(),int):
                     report['direct_exit']='0x%08X'%(child.returncode & 0xffffffff)
                 data=json.dumps(report,indent=2).encode()
-                atomic(HOME/'evidence'/(name+'.json'),data)
-                atomic(HOME/'evidence/last-session-062.json',data)
+                atomic(HOME/'evidence'/('064-'+name+'.json'),data)
+                atomic(HOME/'evidence/last-session-064.json',data)
                 notify('rt_done',summary,baseline)
                 return summary['attached']
             elif child is not None and isinstance(child.poll(),int) and elapsed>3:
@@ -372,7 +435,9 @@ def native_session(launch,notify,baseline):
             time.sleep(1)
 
 def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
-        *,selection=None,mode='auto',confirm=None):
+        *,selection=None,mode='auto',confirm=None,fg_guard=False,
+        diagnostics=False,cpu_auto=True,polaris=True):
+    demand(not fg_guard or off,'FSR guard requires RT Off.')
     demand(not (baseline and off),'Choose one RT mode.')
     # Resolve relative paths before switching to the private shader cache.
     if selection is None and action in ('check','play'):
@@ -434,6 +499,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
             extra['direct_hash']=fingerprint
         try:
             inspect(game,verified,profile,nvidia,**extra)
+            if fg_guard:guard_files(game)
         except PermissionError as exc:
             if package:raise RuntimeError(xbox.BLOCKED) from exc
             raise
@@ -453,7 +519,7 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
         demand(not busy(),'Close DOOM and the game launcher first.')
         try:
             try:
-                install(game,verified,profile,nvidia,**extra)
+                install(game,verified,profile,nvidia,fg_guard=fg_guard,**extra)
             except PermissionError as exc:
                 if package:raise RuntimeError(xbox.BLOCKED) from exc
                 raise
@@ -466,7 +532,8 @@ def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
                     demand(not exe.is_symlink() and digest(exe)==fingerprint,'Game executable changed during setup.')
                     return subprocess.Popen([exe,*flags],cwd=game)
                 subprocess.Popen([client,*flags],cwd=client.parent)
-            with xbox.session() if package else nullcontext():
+            requested='fsr_guard' if fg_guard else 'rt_off' if off else 'auto'
+            with rtstats.options(profile,requested,diagnostics or fg_guard,cpu_auto,polaris), (xbox.session() if package else nullcontext()):
                 if profile=='native_rt':attached=native_session(launch,notify,baseline)
                 else:attached=serve(launch,notify,prepared=True)
                 if package and not attached:notify('xbox_inactive')

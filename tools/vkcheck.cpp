@@ -4,12 +4,15 @@
 #include <windows.h>
 #include <cstdio>
 #include "../src/compat.hpp"
+#include "../src/cpu_features.hpp"
 
 static void stage(const char* name){std::printf("probe_stage=%s\n",name);}
 
 int main(){
     // Preserve the last call even if the driver hangs or terminates this process.
     std::setvbuf(stdout,nullptr,_IONBF,0);
+    auto cpu=cpu_lab::detect();
+    std::printf("cpu_support=%s\n",cpu==cpu_lab::enabled?"avx_only":cpu==cpu_lab::native?"avx2":"no_avx");
     stage("load_vulkan");
     auto dll=LoadLibraryExW(L"vulkan-1.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!dll){std::printf("win32_error=%lu\n",GetLastError());return 10;}
@@ -63,6 +66,7 @@ int main(){
             c.pipeline,c.accel,c.deferred,c.address,c.swap,c.query,c.fp16,c.mesh,c.status());
         if(c.nativeOff() || c.pascalOff())std::puts("rt_off_available=1");
         if(c.rx5000Off())std::puts("rx5000_fp16=1");
+        if(c.polarisOff())std::puts("polaris_off=1");
         if(c.queried)std::printf("fragment_shading_rate_ext=%u\n",unsigned(c.shadingRate));
         if(c.queried && p.deviceType==VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU){
             auto memory=(PFN_vkGetPhysicalDeviceMemoryProperties)get(instance,"vkGetPhysicalDeviceMemoryProperties");

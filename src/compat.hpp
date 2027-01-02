@@ -7,7 +7,7 @@ namespace compat {
 struct Info {
     VkPhysicalDeviceProperties props{};
     bool queried=false, pipeline=false, accel=false, deferred=false, address=false;
-    bool query=false, fp16=false, mesh=false, swap=false, pipelineLibrary=false, shadingRate=false;
+    bool query=false, fp16=false, mesh=false, swap=false, pipelineLibrary=false, memoryBudget=false, shadingRate=false;
     const char* status() const {
         if(!queried)return "probe_failed";
         const bool nvidia=props.vendorID==0x10de;
@@ -34,6 +34,24 @@ struct Info {
     bool native() const {return !std::strcmp(status(),"rt_performance");}
     bool nativeOff() const {return native() && props.apiVersion>=VK_API_VERSION_1_3;}
     // Windows RX 5000. The native path forwards pipeline_library to the driver.
+    bool polarisOff() const {
+        if(props.vendorID!=0x1002 || props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||
+           (props.deviceID!=0x67df && props.deviceID!=0x6fdf) || !raster())return false;
+        char name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE]{};
+        for(size_t i=0;i+1<sizeof(name) && props.deviceName[i];++i){
+            char c=props.deviceName[i];
+            name[i]=(c>='a' && c<='z')?char(c-'a'+'A'):c;
+        }
+        if(std::strstr(name," PRO ") || std::strstr(name,"TDC-"))return false;
+        auto rx=std::strstr(name,"RX");
+        if(!rx)return false;
+        rx+=2;
+        while(*rx==' ')++rx;
+        for(auto model:{"470","480","570","580"}){
+            if(!std::strncmp(rx,model,3) && (rx[3]==0 || rx[3]==' ' || rx[3]=='/'))return true;
+        }
+        return false;
+    }
     bool rx5000Off() const {
         if(props.vendorID!=0x1002 || props.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||
            !fp16 || !pipelineLibrary || !raster())return false;
@@ -88,6 +106,7 @@ inline Info inspect(VkPhysicalDevice gpu,PFN_vkGetPhysicalDeviceProperties prope
         };
         i.deferred=has("VK_KHR_deferred_host_operations");
         i.swap=has("VK_KHR_swapchain");
+        i.memoryBudget=has("VK_EXT_memory_budget");
         i.pipelineLibrary=has("VK_KHR_pipeline_library");
         i.shadingRate=has("VK_KHR_fragment_shading_rate");
         VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};

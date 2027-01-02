@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
         for profile in ('rt_off','native_rt','pascal','rt_off','pascal'):
             check.return_value=('trusted',profile,profile=='pascal')
             assert p.run('play',no_intro=True)=='restored'
-            install.assert_called_with(home,'trusted',profile,profile=='pascal')
+            install.assert_called_with(home,'trusted',profile,profile=='pascal',fg_guard=False)
             args=proc.call_args.args[0]
             assert args[1:]==p.launch_flags(True,profile=='native_rt')
             if profile=='native_rt':continue
@@ -43,12 +43,12 @@ with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
         for nv in (False,True):
             check.return_value=('trusted','rt_off_native',nv)
             assert p.run('play',no_intro=True,off=True)=='restored'
-            install.assert_called_with(home,'trusted','rt_off_native',nv)
+            install.assert_called_with(home,'trusted','rt_off_native',nv,fg_guard=False)
             assert proc.call_args.args[0][1:]==p.launch_flags(True,False)
             assert p.tr.keep_fp16
         check.return_value=('trusted','rt_off',True)
         assert p.run('play',no_intro=True,off=True)=='restored'
-        install.assert_called_with(home,'trusted','rt_off',True)
+        install.assert_called_with(home,'trusted','rt_off',True,fg_guard=False)
         assert not p.tr.keep_fp16 and p.tr.raster
         assert proc.call_args.args[0][1:]==p.launch_flags(True,False)
         assert install.call_count==8

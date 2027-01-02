@@ -10,9 +10,39 @@
 #include "../src/proxy.cpp"
 #include <cassert>
 #include <cstdlib>
+#ifdef CPU_RX_INTEGRATION_TEST
+// Reuse the standalone test's AVX2/FMA markers only in this mock game.
+#define main standalone_cpu_test
+#include "cpu_test.cpp"
+#undef main
+static void checkCpuDuringStartup(){
+    auto shared=rtstats::counters();
+    assert(shared && cpu_lab::detect()==cpu_lab::native);
+    auto data=shared+rtstats::count+4+rtstats::shaderRows*rtstats::shaderWords+rtstats::logWords;
+    cpu_lab::image=GetModuleHandleW(nullptr);
+    cpu_lab::counters=data;
+    cpu_lab::batch_fma=true;
+    auto test=AddVectoredExceptionHandler(1,bridge);
+    assert(test);
+    TestVec input[3]{},output[2]{},ref[2]{};
+    input[0].fill(0x3f800000);
+    input[1].fill(0x40000000);
+    input[2].fill(0x40000000);
+    input[1][6]=input[0][6];
+    run_compare(input,input+1,ref,0);
+    run_compare(input,input+1,output,1);
+    assert(output[0]==ref[0] && output[1]==ref[1]);
+    run_sse(input,ref,0);
+    run_sse(input,output,1);
+    assert(output[0]==ref[0] && output[1]==ref[1]);
+    assert(RemoveVectoredExceptionHandler(test));
+    cpu_lab::counters=nullptr;
+}
+#endif
 static uint32_t device;
 
 extern "C" {
+void VKAPI_CALL vkGetPhysicalDeviceMemoryProperties2(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties2* p){p->memoryProperties={};}
 void VKAPI_CALL vkGetPhysicalDeviceProperties(VkPhysicalDevice, VkPhysicalDeviceProperties* p){
     *p={};p->vendorID=0x1002;p->deviceID=device;
     p->deviceType=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;p->apiVersion=VK_API_VERSION_1_3;
@@ -103,6 +133,9 @@ int main(int argc,char** argv){
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
     assert(v.shaderFloat16 && ci.enabledExtensionCount==2 && !v13.synchronization2);
     assert(rx5000::syncDevice.load()==d);
+#ifdef CPU_RX_INTEGRATION_TEST
+    checkCpuDuringStartup();
+#endif
     auto get=(PFN_vkGetSwapchainImagesKHR)trace_vkGetDeviceProcAddr(d,"vkGetSwapchainImagesKHR");
     assert(get && !trace_vkGetDeviceProcAddr(d,"vkCreateImage"));
     VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};

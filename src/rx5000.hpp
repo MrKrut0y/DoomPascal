@@ -1,6 +1,6 @@
 #pragma once
 namespace rx5000 {
-inline std::atomic<VkDevice> syncDevice{};
+inline std::atomic<VkDevice> syncDevice{},polarisDevice{};
 // Work on lab::Device's private copy. Do not add nodes or turn on
 // synchronization2 unless the card supports it and the game uses Vulkan 1.3.
 inline bool prepare(VkPhysicalDevice gpu,const VkDeviceCreateInfo& ci){
@@ -48,7 +48,7 @@ inline void configure(VkDevice d,const VkDeviceCreateInfo& ci){
             syncDevice.store(d);
     }
 }
-inline void release(VkDevice d){syncDevice.compare_exchange_strong(d,VK_NULL_HANDLE);}
+inline void release(VkDevice d){auto key=d;polarisDevice.compare_exchange_strong(key,VK_NULL_HANDLE);syncDevice.compare_exchange_strong(d,VK_NULL_HANDLE);}
 inline PFN_vkVoidFunction resolve(VkDevice d,const char* n,PFN_vkVoidFunction real){
     if(real || !d || syncDevice.load()!=d)return real;
     for(auto core:{"vkCmdSetEvent2","vkCmdResetEvent2","vkCmdWaitEvents2","vkQueueSubmit2"}){

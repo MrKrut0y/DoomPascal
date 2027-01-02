@@ -48,7 +48,7 @@ def test(folder):
     shaders(folder)
     flags=['g++','-std=c++17','-static','-O1','-Ibuild/Vulkan-Headers-1.4.312/include','-I',folder]
     subprocess.run([*flags,'tests/graphics_probe.cpp','-o',exe],check=True)
-    with rtstats.session(queue) as stats:
+    with rtstats.options("rt_off","auto",True,True,True), rtstats.session(queue) as stats:
         subprocess.run([exe,'+r_allowRayTracingOnOlderGPUs','1'],cwd=folder,timeout=45,check=True)
         pid,tick=stats.graphics_log()
         startup={}
@@ -77,23 +77,24 @@ def test(folder):
     # observes a running game and must still retain the early-exit warning.
     import pascal
     pascal.HOME=queue.parent.parent
-    (pascal.HOME/'evidence').mkdir()
+    assert (pascal.HOME/'evidence/cpu-064.json').is_file()
     pascal.tr.queue=queue
     pascal.tr.select('rt_off')
     pascal.busy=lambda:False
     subprocess.run([*flags,'tests/graphics_interrupted.cpp','build/libreal.a','-o',exe],check=True)
     def launch(*args):
         child=subprocess.Popen([exe,*args],cwd=folder)
-        assert child.wait(timeout=15)==0
+        result=child.wait(timeout=15)
+        assert result==0,hex(result & 0xffffffff)
         return child
-    with rtstats.session(queue) as stats:
+    with rtstats.options("rt_off","auto",True,True,True), rtstats.session(queue) as stats:
         try:
             pascal.pump(launch,lambda *args:None,lambda:0,0,0,stats)
         except RuntimeError as exc:
             assert 'Direct launch ended early' in str(exc)
         else:
             raise AssertionError('Missing early exit warning')
-    raw=(pascal.HOME/'evidence/last-session-off.json').read_text()
+    raw=(pascal.HOME/'evidence/last-session-064-off.json').read_text()
     data=json.loads(raw)['graphics_pipelines']
     assert data['started']==5 and data['returned']==3
     assert data['rejected']==data['failed']==data['other_results']==data['successful']==1
@@ -107,21 +108,30 @@ def test(folder):
     assert str(folder) not in raw and '"module"' not in raw and '"device"' not in raw
     print('PASS: simulated interruption, pending ID 4, last completed ID 5, distinct results and JSON')
 
-    subprocess.run([*flags,'tests/startup_interrupted.cpp','build/libreal.a','-o',exe],check=True)
+    combined='--cpu-rx' in sys.argv
+    defines=['-DCPU_RX_INTEGRATION_TEST'] if combined else []
+    subprocess.run([*flags,*defines,'tests/startup_interrupted.cpp','build/libreal.a','-o',exe],check=True)
     pascal.tr.select('rt_off_native')
     for pci in ('731e','731f','7340'):
-        with rtstats.session(queue) as stats:
+        with rtstats.options("rt_off","auto",True,True,True), rtstats.session(queue) as stats:
             try:
                 pascal.pump(lambda:launch(pci),lambda *args:None,lambda:0,0,0,stats)
             except RuntimeError as exc:
                 assert 'Direct launch ended early' in str(exc)
             else:
                 raise AssertionError('Missing startup exit warning')
-        raw=(pascal.HOME/'evidence/last-session-off.json').read_text()
+        raw=(pascal.HOME/'evidence/last-session-064-off.json').read_text()
         result=json.loads(raw)
         assert result['graphics_pipelines']['started']==0
         trace=result['vulkan_startup']
         assert trace['device_commands']['rx5000_format91']
+        cpu=json.loads((pascal.HOME/'evidence/cpu-064.json').read_text())
+        assert cpu['phase']=='finished' and cpu['mode'] in ('native_avx2','avx_fallback'),cpu['mode']
+        if combined:
+            assert cpu['emulated_vpcmpeqd']==1 and cpu['emulated_fma3']==3
+            assert cpu['exception_calls']==2 and cpu['avoided_fma_exceptions']==2
+            assert not cpu['unsupported'] and not cpu['missing_context_or_operand']
+            print('PASS CPU markers and RX format 91 in the same session',pci)
         assert not trace['first_present'] and not trace['truncated']
         assert trace['incomplete_count']==1 and trace['incomplete'][0]['api']=='vkGetSwapchainImagesKHR'
         assert trace['recent'][-1]['api']=='vkCreateSwapchainKHR' and trace['recent'][-1]['result']==0

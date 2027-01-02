@@ -79,8 +79,9 @@ static void record(const char *fmt,...) {
     }
     ReleaseSRWLockExclusive(&lock);
 }
-#ifdef AMD_RASTER
 #include "rtstats.hpp"
+#include "lab_memory.hpp"
+#ifdef AMD_RASTER
 #include "amd.hpp"
 #include "graphics_trace.hpp"
 #endif
@@ -126,7 +127,7 @@ static bool testGPU(VkPhysicalDevice gpu){
     return info.eligible();
 #endif
 }
-#ifdef NATIVE_OFF
+#ifdef AMD_RASTER
 #include "rx5000.hpp"
 #endif
 static bool has(const VkExtensionProperties *items,uint32_t n,const char *name){
@@ -261,7 +262,6 @@ static bool stopPipelines(uint32_t n,VkPipeline *out){
     std::fill_n(out,n,VK_NULL_HANDLE);
     return true;
 }
-#include "rtstats.hpp"
 #include "display.hpp"
 #include <type_traits>
 #include "pascal_vrs.hpp"
@@ -362,7 +362,7 @@ void trace_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2* info,VkQueue* 
     vkGetDeviceQueue2(d,info,q);
 }
 void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
-#ifdef NATIVE_OFF
+#ifdef AMD_RASTER
     rx5000::release(d);
 #endif
     pascal_vrs::release(d);
@@ -383,6 +383,7 @@ VkResult trace_vkQueueSubmit2(VkQueue q,uint32_t n,const VkSubmitInfo2* b,VkFenc
     return vkQueueSubmit2(q,n,b,f);
 }
 VkResult trace_vkCreateInstance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out){
+    if(capture())rtstats::counters();
     record("instance launcher=%d buildMode=%d api=%u",int(launcher()),LAUNCHER_TEST,ci->pApplicationInfo?ci->pApplicationInfo->apiVersion:0);
     // Publish the session log for both Pascal and RT Off, even on an early exit.
     if(capture() && logTick)if(auto data=rtstats::counters()){
@@ -449,6 +450,7 @@ void trace_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice g,VkFormat fmt,
     if(fmt==91)record("fmt91 buffer=%08x",p->formatProperties.bufferFeatures);
 }
 VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out){
+    if(capture())rtstats::counters();
     record("vkCreateDevice requested");
 #ifdef PORTABLE
     // The engine may choose a different GPU than the first one enumerated.
@@ -548,12 +550,17 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
 #ifdef NATIVE_OFF
     const bool rx=capture() && rx5000::active(g);
     if(rx)rx5000::prepare(g,local);
+#elif defined(AMD_RASTER)
+    const bool polaris=capture() && rtstats::option(rtstats::experimentalPolaris) &&
+        compat::inspect(g,vkGetPhysicalDeviceProperties,vkEnumerateDeviceExtensionProperties,vkGetPhysicalDeviceFeatures2).polarisOff();
+    if(polaris)rx5000::prepare(g,local);
 #endif
     auto r=vkCreateDevice(g,&local,a,out);
     if(r==VK_SUCCESS && capture() && testGPU(g)){
         auto caps=compat::inspect(g,vkGetPhysicalDeviceProperties,vkEnumerateDeviceExtensionProperties,
                                   vkGetPhysicalDeviceFeatures2);
         pascal_vrs::configure(*out,caps,local);
+        if(rtstats::option(rtstats::diagnostics))lab_memory::start(g,caps.props);
         display::physical.store(g);
         display::logical.store(*out);
 #ifdef AMD_RASTER
@@ -562,6 +569,12 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
 #ifdef NATIVE_OFF
         if(rx)rx5000::configure(*out,local);
         else
+#else
+        if(polaris){
+            rx5000::configure(*out,local);
+            rx5000::polarisDevice.store(*out);
+            record("polaris sync2=%d fixed=%d",int(rx5000::syncDevice.load()==*out),int(pascal_vrs::fixedDevice.load()==*out));
+        }
 #endif
         graphics_trace::configure(*out,properties);
 #endif
@@ -675,6 +688,7 @@ VkResult trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR *info){
     if(gpustats::enabled() && stats[rtstats::present]%gpustats::stride==0)rtstats::add(rtstats::gpuSamples);
     rtstats::presentInterval();
     auto r=vkQueuePresentKHR(q,info);
+    if(rtstats::option(rtstats::diagnostics))lab_memory::sample();
 #ifdef AMD_RASTER
     graphics_trace::presented(r);
 #endif
@@ -743,11 +757,9 @@ VkResult trace_vkCreateRayTracingPipelinesKHR(VkDevice d,VkDeferredOperationKHR 
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance,const char*);
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice,const char*);
-#ifdef AMD_RASTER
 } // extern "C"
 #include "startup_trace.hpp"
 extern "C" {
-#endif
 static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
 #ifdef NATIVE_OFF
     // Instance lookup may return a loader trampoline even without device support.
@@ -763,6 +775,9 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
         if(strstr(name,"TraceRays") || strstr(name,"AccelerationStructure") || strstr(name,"RayTracing") || strstr(name,"DeferredOperation"))return nullptr;
         if(!strcmp(name,"vkCmdBindPipeline"))return (PFN_vkVoidFunction)trace_vkCmdBindPipeline;
     }
+#endif
+#ifndef AMD_RASTER
+    if(real && capture() && rtstats::option(rtstats::diagnostics))if(auto fn=startupRoute(name))return fn;
 #endif
     if(!real)return nullptr;
 #define WRAP(x) if(!strcmp(name,#x))return (PFN_vkVoidFunction)trace_##x
@@ -802,17 +817,23 @@ static PFN_vkVoidFunction redirect(const char *name,PFN_vkVoidFunction real){
     return real;
 }
 PFN_vkVoidFunction trace_vkGetInstanceProcAddr(VkInstance i,const char *n){
+    if(capture())rtstats::counters();
     auto fn=vkGetInstanceProcAddr(i,n); record("GIPA %s available=%d",n,!!fn);
 #ifdef AMD_RASTER
-    return redirect(n,fn);
+    return redirect(n,freeze::Alias<false>::route(n,fn));
 #else
-    return redirect(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn)));
+    return redirect(n,freeze::Alias<false>::route(n,queues::route<false>(n,rtstats::Dispatch<false>::route(n,fn))));
 #endif
 }
 PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
     auto fn=vkGetDeviceProcAddr(d,n);record("GDPA %s available=%d",n,!!fn);
     if(capture()){
-#ifdef NATIVE_OFF
+#ifdef AMD_RASTER
+        if(!fn && d && rx5000::polarisDevice.load()==d &&
+                (!strcmp(n,"vkCmdPipelineBarrier2KHR") || !strcmp(n,"vkCmdWriteTimestamp2KHR"))){
+            if(rx5000::syncDevice.load()!=d || !vkGetDeviceProcAddr(d,!strcmp(n,"vkCmdPipelineBarrier2KHR")?"vkCmdPipelineBarrier2":"vkCmdWriteTimestamp2"))return nullptr;
+            return amdRoute(n);
+        }
         fn=rx5000::resolve(d,n,fn);
 #endif
         fn=pascal_vrs::resolve(d,n,fn);
@@ -820,9 +841,9 @@ PFN_vkVoidFunction trace_vkGetDeviceProcAddr(VkDevice d,const char *n){
             return (PFN_vkVoidFunction)trace_vkDestroyDevice;
     }
 #ifdef AMD_RASTER
-    auto result=redirect(n,fn);
+    auto result=redirect(n,freeze::Alias<true>::route(n,fn));
 #else
-    auto result=redirect(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn)));
+    auto result=redirect(n,freeze::Alias<true>::route(n,queues::route<true>(n,rtstats::Dispatch<true>::route(n,fn))));
 #endif
     if(!result && capture())record("device missing %s",n);
     return result;

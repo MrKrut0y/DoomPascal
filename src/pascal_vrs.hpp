@@ -13,6 +13,13 @@ inline bool eligible(const compat::Info& info, const VkDeviceCreateInfo& ci){
         return !info.shadingRate;
     }
 #endif
+#if defined(AMD_RASTER) && !defined(NATIVE_OFF)
+    if(info.polarisOff() && rtstats::option(rtstats::experimentalPolaris)){
+        for(uint32_t i=0;i<ci.enabledExtensionCount;i++)
+            if(!strcmp(ci.ppEnabledExtensionNames[i],"VK_KHR_fragment_shading_rate"))return false;
+        return !info.shadingRate;
+    }
+#endif
     if(!info.queried || p.vendorID!=0x10de || p.deviceType!=VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ||
        p.deviceID<0x1b00 || p.deviceID>0x1cff || info.shadingRate || !(info.eligible() || info.raster()))return false;
     for(uint32_t i=0;i<ci.enabledExtensionCount;i++)

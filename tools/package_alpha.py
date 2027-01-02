@@ -9,7 +9,7 @@ def checksum(f):
     return hashlib.sha256(f.read_bytes()).hexdigest()
 
 b=Path('build')
-run(sys.executable,'tools/build.py','portable')
+if '--reuse-build' not in sys.argv:run(sys.executable,'tools/build.py','portable')
 dist=Path('dist/DoomPascal')
 dist.mkdir(parents=True,exist_ok=True)
 core=b/'payload'
@@ -44,24 +44,26 @@ for name,path in {
     'MIT':b/'Vulkan-Headers-1.4.312/LICENSES/MIT.txt'
 }.items():
     copy(path,licenses/(name+'.txt'))
-for name in ('README.md','README.ru.md','ALPHA.md'):
-    copy(name,dist/name)
-(dist/'evidence').mkdir(exist_ok=True)
-images=['evidence/gameplay.png','evidence/launcher-en.png','evidence/launcher-ru.png']
-for image in images:
-    copy(image,dist/image)
-assets=['off-native.dll','off-native.sha256','amd.dll','amd.sha256','vk13.txt','native.dll','native.sha256','vkcheck.exe','loader-exports.txt','proxy.dll','proxy.sha256','loader.sha256']+['spvtools/spirv-'+n+'.exe' for n in ('dis','as','val')]
+run('g++','-std=c++17','-march=x86-64','-mno-avx','-O2','-static','-Wall','-Wextra',
+    'tests/cpu_test.cpp','-o',core/'cpu-test.exe')
+import build_fg4
+build_fg4.build(b,core)
+(core/'fg4.sha256').write_text(checksum(core/'fg4.dll'))
+assets=['fg4.dll','fg4.sha256','cpu-test.exe','off-native.dll','off-native.sha256','amd.dll','amd.sha256','vk13.txt','native.dll','native.sha256','vkcheck.exe','loader-exports.txt','proxy.dll','proxy.sha256','loader.sha256']+['spvtools/spirv-'+n+'.exe' for n in ('dis','as','val')]
 bundle=[]
 for rel in assets:
     bundle+=['--add-data',str(core/rel)+';'+str(Path(rel).parent)]
 assert (core/'proxy.dll').stat().st_size<3000000
-run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console','--hide-console','hide-early',
-    '--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.',
+run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--console',
+        '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.',
     '--name','DoomPascal','--distpath',dist,'--specpath','.',
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
-# Package only the reviewed files, even on a rebuild in a used directory.
-from zipfile import ZipFile,ZIP_DEFLATED
-archive=Path('DoomPascal-0.6.2.zip')
+from zipfile import ZipFile, ZIP_DEFLATED
+archive=Path('DoomPascal-0.6.4-beta.zip')
+images=['evidence/gameplay.png','evidence/launcher-en.png','evidence/launcher-ru.png']
+for name in ['README.md','README.ru.md','ALPHA.md',*images]:
+    (dist/name).parent.mkdir(parents=True,exist_ok=True)
+    copy(Path(name),dist/name)
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     z.write('tools/updates.py','DoomPascal/linux/updates.py')
     for name in ('doompascal.py','worker.py','notice.py','game_folder.py'):

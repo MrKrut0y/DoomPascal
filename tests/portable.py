@@ -121,16 +121,10 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
         p.restore(game)
         assert cfg.read_bytes()==local and not p.STATE.exists()
     p.install(game)
-    cfg.write_bytes(local+b'// external change')
-    try:
-        p.restore(game)
-    except RuntimeError as exc:
-        assert 'External changes' in str(exc) and cfg.read_bytes()==local+b'// external change'
-    else:
-        raise AssertionError('overwrote an external edit')
-    cfg.write_bytes(patched)
+    cfg.write_bytes(patched+b'// external change')
     p.restore(game)
-    assert cfg.read_bytes()==local
+    assert cfg.read_bytes()==local+b'// external change' and not p.STATE.exists()
+    cfg.write_bytes(local)
     for bad in (local+b'rgl_showHAGSStartupWarning 0',local+b'rgl_unknown 1'):
         cfg.write_bytes(bad)
         try:
