@@ -20,7 +20,7 @@ LOG_OFFSET=COUNTERS.size+32+SHADER_ROWS*SHADER.size
 
 COMMANDS=('vkCmdSetFragmentShadingRateKHR','vkCmdPipelineBarrier2KHR','vkCmdSetEvent2KHR',
           'vkCmdResetEvent2KHR','vkCmdWaitEvents2KHR','vkCmdWriteTimestamp2KHR','vkQueueSubmit2KHR')
-LAB=struct.Struct('<45Q')
+LAB=struct.Struct('<53Q')
 AMD_EXTENSIONS=('VK_AMD_gcn_shader','VK_AMD_shader_explicit_vertex_parameter',
                 'VK_AMD_shader_trinary_minmax','VK_AMD_memory_overallocation_behavior')
 MODULES=('game','proxy','system_loader','amdvlk64','amdvlk64a','amdxc64')
@@ -33,7 +33,8 @@ class Session:
         (mode,launcher,game,flags,pci,serial,half,pairs,eligible,applied,fail,entered,returned,failed,
          before,after,seen,enabled,freq,start,end,busy,count,first,last,tid,kind,
          target,sync,added,missing,bridged,called,fixed,nondefault,sync_calls,
-         neutral,hidden,requested,cutoff,module,offset,game_before,game_after,game_seen)=LAB.unpack_from(self.view,LAB_OFFSET)
+         neutral,hidden,requested,cutoff,module,offset,game_before,game_after,game_seen,
+         mem_flags,alloc_calls,oom_calls,first_bytes,first_type,largest_bytes,cache_read,cache_written)=LAB.unpack_from(self.view,LAB_OFFSET)
         def micros(t):
             return (t-start)*1000000//freq if freq and start and t>=start else None
         watch=dict(enabled=bool(enabled),origin='game_vulkan_startup',end_us=micros(end),
@@ -61,7 +62,12 @@ class Session:
         names=('older_gpu','opaque_query_off','irradiance_off','reflections_off','skip_discards','skip_intro')
         return dict(mode=mode,precision='FP32',launcher_format91=fmt(before,after,seen),
                     game_format91=fmt(game_before,game_after,game_seen),startup_watch=watch,
-                    vendor_test=vendor,dispatch=dispatch,target=dict(requested='control',
+                    vendor_test=vendor,dispatch=dispatch,
+                    memory=dict(overallocation_advertised=bool(mem_flags&1),overallocation_requested=bool(requested&8),
+                                allocation_calls=alloc_calls,out_of_device_memory=oom_calls,
+                                first_failed_bytes=first_bytes or None,first_failed_type=first_type-1 if first_type else None,
+                                largest_failed_bytes=largest_bytes or None),
+                    pipeline_cache=dict(loaded_bytes=cache_read,saved_bytes=cache_written),target=dict(requested='control',
                                 pair_seen=pairs,eligible=eligible,applied=applied,fragment_failures=fail,
                                 entered=entered,returned=returned,nonzero=failed),
                     requested_serial=mode==4,launcher_proxy_seen=bool(launcher),game_proxy_seen=bool(game),
@@ -96,7 +102,7 @@ class Session:
 @contextmanager
 def session(queue,native=False,baseline=False,mode=4):
     if mode not in (1,2,3,4):raise ValueError('Invalid lab mode')
-    locator=queue/'profile-polaris2'
+    locator=queue/'profile-polaris3'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
     size=LAB_OFFSET+LAB.size+lab6.SIZE

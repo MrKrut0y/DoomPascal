@@ -36,7 +36,7 @@ class Window:
         self.gpu={}
         self.cpu_check=None
         self.selection=(None,None)
-        self.mode=tk.IntVar(value=1)
+        self.mode=tk.IntVar(value=3 if lab.POLARIS else 1)
         self.mode.trace_add('write',lambda *_:self.describe())
         self.scale=root.winfo_fpixels('1i')/96
         root.title('DoomPascal · '+lab.TITLE)

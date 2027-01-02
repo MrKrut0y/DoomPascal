@@ -1,10 +1,31 @@
 #pragma once
 #include <type_traits>
 
-// Windows RT Off. Never dereference app parameters, modify a result or hold
+// Windows RT Off. Never modify a result or hold
 // the log lock during a driver call. Stop at the first successful present.
 namespace startup_trace {
 inline std::atomic<bool> done{false};
+// Count failures even after the bounded text trace has filled up.
+template<class... T> inline void allocation(VkResult,T...){}
+inline void allocation(VkResult result,VkDevice,const VkMemoryAllocateInfo* info,const VkAllocationCallbacks*,VkDeviceMemory*){
+    if(!info || !capture())return;
+    if(auto p=rtstats::counters()){
+        p+=rtstats::labOffset;
+        InterlockedIncrement64(p+rtstats::allocCalls);
+        if(result!=VK_ERROR_OUT_OF_DEVICE_MEMORY)return;
+        LONG64 bytes=static_cast<LONG64>(info->allocationSize);
+        if(InterlockedIncrement64(p+rtstats::oomCalls)==1){
+            InterlockedExchange64(p+rtstats::firstOomType,LONG64(info->memoryTypeIndex)+1);
+            InterlockedExchange64(p+rtstats::firstOomBytes,bytes);
+        }
+        auto largest=p+rtstats::largestOomBytes;
+        for(auto old=InterlockedCompareExchange64(largest,0,0);old<bytes;){
+            auto seen=InterlockedCompareExchange64(largest,bytes,old);
+            if(seen==old)break;
+            old=seen;
+        }
+    }
+}
 using startup_watch::next;
 constexpr unsigned limit=131072;
 inline std::atomic<unsigned> important{};
@@ -54,10 +75,12 @@ struct Call {
 
 // Wrappers are used for both the .def exports and GIPA/GDPA. The target
 // is the regular trace hook when present, otherwise the verified loader.
+#define DP_EXPAND(...) __VA_ARGS__
 #define DP_START_VkResult(name,target,signature,args) \
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL startup_##name signature { \
     startup_trace::Call dpCall(#name,lab6::api_##name); \
     const VkResult dpResult=target args; \
+    if constexpr(lab6::api_##name==lab6::api_vkAllocateMemory)startup_trace::allocation(dpResult,DP_EXPAND args); \
     dpCall.finish(#name,dpResult);return dpResult; \
 } static_assert(std::is_same_v<decltype(&startup_##name),PFN_##name>);
 #define DP_START_void(name,target,signature,args) \
@@ -74,6 +97,7 @@ extern "C" VKAPI_ATTR type VKAPI_CALL startup_##name signature { \
 #include "startup_device.inc"
 #undef DP_START_value
 #undef DP_START_VkResult
+#undef DP_EXPAND
 #undef DP_START_void
 static PFN_vkVoidFunction startupRoute(const char* key){
 #define DP_START_VkResult(name,target,signature,args) if(!strcmp(key,#name))return (PFN_vkVoidFunction)startup_##name;

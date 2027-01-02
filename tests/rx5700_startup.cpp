@@ -8,6 +8,7 @@
 #define AMD_RASTER 1
 #define NATIVE_OFF 1
 #include "../src/proxy.cpp"
+#include "fake_pipeline_cache.hpp"
 #include <cassert>
 #include <thread>
 #include <array>
@@ -15,8 +16,9 @@
 static std::atomic<unsigned> active{},peak{},entered{};
 static bool parallel=false;
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateGraphicsPipelines(
-        VkDevice,VkPipelineCache,uint32_t,const VkGraphicsPipelineCreateInfo* info,
+        VkDevice,VkPipelineCache cache,uint32_t,const VkGraphicsPipelineCreateInfo* info,
         const VkAllocationCallbacks*,VkPipeline*){
+    assert(cache==fakeCache);
     unsigned n=++active;
     ++entered;
     auto old=peak.load();

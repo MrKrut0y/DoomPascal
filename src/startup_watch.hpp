@@ -1,5 +1,7 @@
 #pragma once
 #include <psapi.h>
+// Windows 8+. Some MinGW builds target Windows 7 by default and hide it.
+extern "C" WINBASEAPI void WINAPI GetCurrentThreadStackLimits(PULONG_PTR,PULONG_PTR);
 // Only observe startup in the game. No exception is consumed or modified.
 // No allocation, logging, symbol resolution or reads at the fault address in the callback.
 namespace startup_watch {

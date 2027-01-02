@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     root.report_callback_exception=lambda t,v,tb:errors.append(v)
     root.withdraw()
     win=desktop.Window(root,app);wait()
+    if lab.POLARIS:assert win.mode.get()==3
     assert fetch.call_count==1 and win.gpu['pci']=='10de:1b06'
     win.update_btn.invoke();wait()
     assert win.page==win.versions and win.selected==lab.SERIES and win.watch.get()

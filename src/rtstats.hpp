@@ -17,7 +17,9 @@ constexpr unsigned labOffset=count+4+shaderRows*shaderWords+logWords;
 enum LabWord { mode, launcherSeen, gameSeen, flagsSeen, selectedPCI, serialActive, halfModules, pairSeen, eligible, applied, failedTemp, entered, returned, failedPipeline, formatBefore, formatAfter, formatSeen, watchEnabled, watchFreq, watchStart, watchEnd, watchBusy, avCount, avFirst, avLast, avThread, avKind,
     avTarget, syncEnabled, syncAdded, missingMask, bridgedMask, calledMask,
     fixedCalls, nonDefaultCalls, syncCalls, vendorReads, hiddenAmd, requestedAmd,
-    avAt, avModule, avOffset, gameFormatBefore, gameFormatAfter, gameFormatSeen, labWords };
+    avAt, avModule, avOffset, gameFormatBefore, gameFormatAfter, gameFormatSeen,
+    memoryFlags, allocCalls, oomCalls, firstOomBytes, firstOomType, largestOomBytes,
+    cacheReadBytes, cacheWriteBytes, labWords };
 // Flight recorder follows the original Lab 5 words (see tools/lab6.py).
 constexpr unsigned flightHeader=8,flightCounts=256,flightThreads=128,flightDepth=64,
     flightEvent=6,idleDepth=32,idleCount=8,idleWords=6+idleDepth*flightEvent,
@@ -31,7 +33,7 @@ struct View {
         wchar_t root[MAX_PATH]{};
         auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",root,MAX_PATH);
         if(!n || n>=MAX_PATH-64)return;
-        wcscat(root,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-polaris2");
+        wcscat(root,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-polaris3");
         HANDLE h=CreateFileW(root,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         if(h==INVALID_HANDLE_VALUE)return;
         char token[32];DWORD got=0;

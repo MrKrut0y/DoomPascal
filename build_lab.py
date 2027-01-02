@@ -44,14 +44,16 @@ if '--build' in sys.argv or '--probe' in sys.argv:
 if '--package' in sys.argv:
     assert (lib.with_suffix('.sha256')).read_text()==digest(lib)
     if (b/'test-only.dll').exists():assert digest(lib)!=digest(b/'test-only.dll')
-    assets=[lib.name,lib.with_suffix('.sha256').name,'vk13.txt','vkcheck.exe','loader-exports.txt','loader.sha256']+['spvtools/spirv-'+k+'.exe' for k in ('as','val','dis')]
+    assets=[lib.name,lib.with_suffix('.sha256').name,'vk13.txt','vkcheck.exe','loader-exports.txt','loader.sha256']+['spvtools/spirv-'+k+'.exe' for k in ('as','val','dis','opt')]
+    assert (core/'spvtools/spirv-opt.exe').is_file(),'Copy spirv-opt.exe to build/payload/spvtools. Tested with v2026.5 from the Vulkan SDK.'
+    assert digest(core/'spvtools/spirv-opt.exe')=='cef367030f016049ae522a1635b40b74205ad5a78cefc905cbc8149bee71ec5f', 'Expected spirv-opt from LunarG SDK 1.4.370.0 (Windows x64)'
     args=[]
     for f in assets:args+=['--add-data',str(core/f)+';'+str(Path(f).parent)]
     run(sys.executable,'-m','PyInstaller','--noconfirm','--onefile','--noupx','--console',
         '--hide-console','hide-early','--icon','tools/doompascal.ico','--add-data','tools/doompascal.ico;.','--name','DoomPascal-Polaris',*args,
-        '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','tools/launcher.py')
+        '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools','--add-data','tools/loopcap.py;tools','--add-data','tools/slim.py;tools','tools/launcher.py')
 if '--zip' in sys.argv:
-    zipname='DoomPascal-Polaris-Lab-2.zip'
+    zipname='DoomPascal-Polaris-Lab-3.zip'
     with zipfile.ZipFile(zipname,'w',zipfile.ZIP_DEFLATED) as z:
         z.write('dist/DoomPascal-Polaris.exe','DoomPascal-Polaris.exe')
         for n in [Path('README.md'),Path('README.ru.md'),*sorted(Path('licenses').glob('*.txt'))]:z.write(n,n.as_posix())

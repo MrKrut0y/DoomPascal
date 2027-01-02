@@ -103,15 +103,16 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
     assert(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&num,nullptr)==VK_SUCCESS && num<1024);
     VkExtensionProperties entries[1024]{};
     assert(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&num,entries)==VK_SUCCESS);
-    bool swap=false;
+    bool swap=false,overalloc=false;
     unsigned amd=0;
     for(uint32_t j=0;j<num;++j){
         auto name=entries[j].extensionName;
+        if(!strcmp(name,"VK_AMD_memory_overallocation_behavior"))overalloc=true;
         if(!strcmp(name,"VK_KHR_swapchain"))swap=true;
-        if(!strcmp(name,"VK_AMD_gcn_shader") || !strcmp(name,"VK_AMD_memory_overallocation_behavior") ||
+        if(!strcmp(name,"VK_AMD_gcn_shader") ||
            !strcmp(name,"VK_AMD_shader_explicit_vertex_parameter") || !strcmp(name,"VK_AMD_shader_trinary_minmax"))++amd;
     }
-    assert(swap);
+    assert(swap && overalloc);
     unsigned matched=0;
     const char* required[]={"VK_KHR_deferred_host_operations","VK_KHR_pipeline_library","VK_KHR_ray_tracing_pipeline",
                             "VK_KHR_acceleration_structure","VK_KHR_ray_query"};
@@ -186,7 +187,7 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert not flight['lost_thread_calls'] and not flight['frozen']
                 assert any(e['api']=='vkDestroyPipeline' and e.get('result')==0 for e in flight['recent'])
                 x=report['experiment']
-                assert report['lab']=='AMD Polaris Lab 2'
+                assert report['lab']=='AMD Polaris Lab 3'
                 assert x['game_format91']['queries']==1 and x['game_format91']['adjusted']
                 assert flight['as_build_sizes']==dict(device_lookups=1,device_resolved=1,calls=1)
                 assert flight['device_idle_windows'][0]['following'][0]['api']=='vkGetAccelerationStructureBuildSizesKHR'
@@ -194,7 +195,9 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert x['vendor_test']['filter_requested']==(mode in (1,2,3))
                 calls=report['vulkan_startup']['calls']
                 assert calls['vkGetFenceStatus']==2 and calls['vkResetFences']==1
-                assert bool(x['vendor_test']['hidden'])==(mode in (1,2,3))
+                assert len(x['vendor_test']['hidden'])==(3 if mode in (1,2,3) else 0)
+                assert x['memory']['overallocation_advertised'] and not x['memory']['out_of_device_memory']
+                print('Memory',x['memory'],'Cache',x['pipeline_cache'],flush=True)
                 dispatch=x['dispatch']
                 assert dispatch['fixed_rate_calls']==int(mode!=4) and not dispatch['non_default_rate_calls']
                 assert dispatch['sync2_calls']==(2 if mode!=4 else 0)
@@ -219,5 +222,5 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 assert all(c['result']==0 for c in g['target_calls'])
                 assert g['recent'] and all(stage['converted'] for entry in g['recent'] for item in entry['items'] for stage in item['stages'])
                 print('PASS MODE',mode,x['precision'],'serial',x['serial'],'converted',report['processed'],'cache',report['memory_hits'],'restored',flush=True)
-            assert len(list((p.HOME/'evidence').glob('Polaris-Lab2-*.json')))==4
+            assert len(list((p.HOME/'evidence').glob('Polaris-Lab3-*.json')))==4
     finally:os.chdir(root)

@@ -75,7 +75,7 @@ inline bool matches(const VkGraphicsPipelineCreateInfo& ci){
 }
 inline VkResult create(graphics_trace::Call& call,VkDevice d,VkPipelineCache c,uint32_t n,
                        const VkGraphicsPipelineCreateInfo* i,const VkAllocationCallbacks* a,VkPipeline* o){
-    auto original=[&](){call.enter();return vkCreateGraphicsPipelines(d,c,n,i,a,o);};
+    auto original=[&](){call.enter();return vkCreateGraphicsPipelines(d,pipecache::use(d,c),n,i,a,o);};
     if(!call.id || n!=1 || i->stageCount!=2 || !i->pStages ||
        i->pStages[0].stage!=VK_SHADER_STAGE_VERTEX_BIT || i->pStages[1].stage!=VK_SHADER_STAGE_FRAGMENT_BIT)return original();
     if(!pair(d,i->pStages))return original();

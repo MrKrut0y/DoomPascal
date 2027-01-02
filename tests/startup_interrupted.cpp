@@ -47,10 +47,16 @@ void VKAPI_CALL vkGetPhysicalDeviceProperties2(VkPhysicalDevice g,VkPhysicalDevi
 void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice,VkFormat,VkFormatProperties2* p){
     p->formatProperties.bufferFeatures=0x58;
 }
+// Simulate the 512 MiB failure in #11 without consuming any VRAM.
+VkResult VKAPI_CALL vkAllocateMemory(VkDevice,const VkMemoryAllocateInfo* i,const VkAllocationCallbacks*,VkDeviceMemory* out){
+    if(i->allocationSize>4096)return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    *out=(VkDeviceMemory)5;return VK_SUCCESS;
+}
 VkResult VKAPI_CALL vkCreateDevice(VkPhysicalDevice,const VkDeviceCreateInfo* ci,const VkAllocationCallbacks*,VkDevice* d){
     auto v=static_cast<const VkPhysicalDeviceVulkan12Features*>(ci->pNext);
     assert(!v->shaderFloat16 && !v->pNext);
-    assert(ci->enabledExtensionCount==1 && !strcmp(ci->ppEnabledExtensionNames[0],"VK_KHR_swapchain"));
+    assert(ci->enabledExtensionCount==2 && !strcmp(ci->ppEnabledExtensionNames[0],"VK_KHR_swapchain"));
+    assert(!strcmp(ci->ppEnabledExtensionNames[1],"VK_AMD_memory_overallocation_behavior"));
     *d=(VkDevice)2;return VK_SUCCESS;
 }
 VkResult VKAPI_CALL vkCreateSwapchainKHR(VkDevice,const VkSwapchainCreateInfoKHR*,const VkAllocationCallbacks*,VkSwapchainKHR* out){
@@ -97,7 +103,7 @@ int main(int argc,char** argv){
     assert(trace_vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,list)==VK_SUCCESS && count==full);
     assert(has(list,count,"VK_KHR_swapchain") && has(list,count,"VK_KHR_pipeline_library"));
     assert(has(list,count,"VK_AMD_gcn_shader")!=filter);
-    assert(has(list,count,"VK_AMD_memory_overallocation_behavior")!=filter);
+    assert(has(list,count,"VK_AMD_memory_overallocation_behavior")); // never hidden
     VkFormatProperties2 fmt{VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2};
     trace_vkGetPhysicalDeviceFormatProperties2(gpu,VK_FORMAT_R8_UNORM,&fmt);
     assert(fmt.formatProperties.bufferFeatures==0x58);
@@ -126,11 +132,20 @@ int main(int argc,char** argv){
     v.shaderFloat16=VK_TRUE;
     VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,&v};
     const char* names[]={"VK_KHR_swapchain","VK_KHR_ray_query","VK_KHR_ray_tracing_pipeline",
-                         "VK_KHR_deferred_host_operations","VK_KHR_acceleration_structure"};
-    ci.enabledExtensionCount=5;ci.ppEnabledExtensionNames=names;
+                         "VK_KHR_deferred_host_operations","VK_KHR_acceleration_structure","VK_AMD_memory_overallocation_behavior"};
+    ci.enabledExtensionCount=6;ci.ppEnabledExtensionNames=names;
     VkDevice d{};
     assert(startup_vkCreateDevice(gpu,&ci,nullptr,&d)==VK_SUCCESS);
-    assert(v.shaderFloat16 && ci.enabledExtensionCount==5);
+    assert(v.shaderFloat16 && ci.enabledExtensionCount==6);
+    VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    alloc.memoryTypeIndex=2;
+    VkDeviceMemory mem{};
+    alloc.allocationSize=4096;
+    assert(startup_vkAllocateMemory(d,&alloc,nullptr,&mem)==VK_SUCCESS);
+    alloc.allocationSize=512ull<<20;
+    assert(startup_vkAllocateMemory(d,&alloc,nullptr,&mem)==VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    alloc.allocationSize=768ull<<20;alloc.memoryTypeIndex=5;
+    assert(startup_vkAllocateMemory(d,&alloc,nullptr,&mem)==VK_ERROR_OUT_OF_DEVICE_MEMORY);
     // The general loader and the engine both request this command.
     constexpr auto key="vkGetAccelerationStructureBuildSizesKHR";
     assert(trace_vkGetDeviceProcAddr(d,key));

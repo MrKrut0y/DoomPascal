@@ -5,7 +5,7 @@ from PyInstaller.archive.readers import CArchiveReader
 sys.path[:0]=['tools','tests']
 exe=Path('dist/DoomPascal-Polaris.exe').resolve()
 archive=CArchiveReader(str(exe))
-for name in ['amd.dll','amd.sha256','vkcheck.exe','vk13.txt','tools/promote.py','tools/amd_batch.py','spvtools/spirv-val.exe','spvtools/spirv-as.exe','spvtools/spirv-dis.exe']:
+for name in ['amd.dll','amd.sha256','vkcheck.exe','vk13.txt','tools/promote.py','tools/amd_batch.py','tools/loopcap.py','tools/slim.py','spvtools/spirv-opt.exe','spvtools/spirv-val.exe','spvtools/spirv-as.exe','spvtools/spirv-dis.exe']:
     src=Path(name) if name.startswith('tools/') else Path('build/payload')/name
     assert archive.extract(name.replace('/','\\'))==src.read_bytes(),name
 assert not any(s.endswith(('vulkan-1_real.dll','test-only.dll','off-native.dll','proxy.dll')) for s in archive.toc)
@@ -45,11 +45,17 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         with patch.object(sys,'argv',['lab']),patch.object(p,'locate',return_value=(None,game)),patch('builtins.input',side_effect=['5',key]),patch.object(launcher,'choose_folder',return_value=(None,game)),patch.object(p,'run',return_value='restored') as run,patch.object(sys.stdout,'isatty',return_value=False):
             assert launcher.main()==0
             a=run.call_args.kwargs
-            assert a['lab_mode']==int(key or 1) and a['off'] and a['no_intro'] and a['selection']==(None,game)
+            assert a['lab_mode']==int(key or 3) and a['off'] and a['no_intro'] and a['selection']==(None,game)
     print('PASS menu, folder choice and mode mapping')
     for args,code in [(['--console'],0),(['--restore'],0),(['--diagnose'],1),(['--mode','7'],2)]:
         ret=subprocess.run([exe,*args],cwd=tmp,capture_output=True,input=b'0\n',timeout=45)
+        if args==['--diagnose']:
+            # Both real Polaris machines and non-Polaris developer laptops run this check.
+            if b'polaris_lab=eligible' in ret.stdout:
+                code=0
+                assert b'preflight=candidate' in ret.stdout and b'polaris_fp32=1' in ret.stdout
+            else:
+                assert b'polaris_lab=not_eligible' in ret.stdout and b'preflight=blocked' in ret.stdout
         assert ret.returncode==code,(ret.returncode,ret.stderr[:200],ret.stdout[-300:])
-        if args==['--diagnose']:assert b'polaris_lab=not_eligible' in ret.stdout and b'1002:15e7' in ret.stdout
         assert not p.STATE.exists()
         print('PASS packaged EXE',args,ret.returncode)

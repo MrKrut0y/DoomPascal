@@ -1,4 +1,6 @@
 tools/batch.py text eol=lf
 tools/promote.py text eol=lf
 tools/amd_batch.py text eol=lf
+tools/loopcap.py text eol=lf
+tools/slim.py text eol=lf
 linux/*.py text eol=lf

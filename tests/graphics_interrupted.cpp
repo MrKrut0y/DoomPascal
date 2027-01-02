@@ -9,6 +9,7 @@
 #define MESH_CHECK 1
 #define AMD_RASTER 1
 #include "../src/proxy.cpp"
+#include "fake_pipeline_cache.hpp"
 #include "shaders.inc"
 #include <cassert>
 #include <thread>

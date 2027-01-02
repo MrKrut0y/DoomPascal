@@ -85,6 +85,7 @@ static void record(const char *fmt,...) {
 #include "lab6.hpp"
 #include "startup_watch.hpp"
 #include "graphics_trace.hpp"
+#include "pipecache.hpp"
 #include "rx_target.hpp"
 #endif
 static void chain(const void *ptr) {
@@ -131,7 +132,7 @@ static bool testGPU(VkPhysicalDevice gpu){
 #endif
 }
 #ifdef AMD_RASTER
-// Polaris Lab 2 only changes the game's view of the selected adapter. Eligibility,
+// Polaris Lab 3 only changes the game's view of the selected adapter. Eligibility,
 // the launcher and creation of the real device always use the original values.
 namespace rx_vendor {
 inline bool neutral(){auto m=rtstats::labMode();return m==1 || m==2;}
@@ -174,10 +175,14 @@ static VkResult enumerate(VkPhysicalDevice gpu,const char *layer,uint32_t *count
 #ifdef AMD_RASTER
         // Only filter optional extensions while enumerating, never strip
         // explicit device requests or modify application-owned pNext nodes.
-        if(capture() && rx_vendor::filter()){
+        if(capture()){
+            // Track all four names for diagnostics. Never hide memory overallocation.
+            const bool filter=rx_vendor::filter();
             LONG64 hidden=0;
             auto stop=std::remove_if(list.begin(),list.begin()+n,[&](const VkExtensionProperties& e){
                 auto bit=rx_vendor::bit(e.extensionName);
+                if(bit==8)rx_vendor::observe(rtstats::memoryFlags,1);
+                if(!filter || bit==8)return false;
                 hidden|=bit;
                 return bit!=0;
             });
@@ -396,6 +401,7 @@ void trace_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks* a){
 #ifdef AMD_RASTER
     rx_dispatch::release(d);
     rx_target::forget(d);
+    pipecache::release(d);
 #endif
     gpustats::release(d,VK_NULL_HANDLE);
     if(queues::usesMarker(queues::mode()))return DirectQueues::release(d,a);
@@ -601,6 +607,7 @@ VkResult trace_vkCreateDevice(VkPhysicalDevice g,const VkDeviceCreateInfo *ci,co
 #ifdef AMD_RASTER
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(g,&properties);
+        pipecache::configure(*out,properties);
         startup_watch::begin();
         startup_watch::driverImages();
         rx_dispatch::configure(*out,local,syncAdded);
@@ -658,6 +665,20 @@ VkResult trace_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo *c
                 accepted=true;record("runtime replacement bytes=%zu",local.codeSize);
             }else record("channel failed error=%lu bytes=%zu",GetLastError(),converted.size()*4);
         }catch(...){record("translation failed");}
+    }
+#endif
+#if defined(AMD_RASTER) && defined(LIVE)
+    // These two take AMD's driver minutes to load as shipped (ids also in tools/slim.py).
+    // The converter rewrites them locally. On any failure the original is used.
+    std::vector<uint32_t> slimmed;
+    if(accepted && capture() && (sourceHash==0xe7258da0u || sourceHash==0xa4065db9u)){
+        try{
+            uint32_t slimHash=0;
+            if(translate(ci->pCode,ci->codeSize,slimmed) && shader(slimmed.data(),slimmed.size()*4,&slimHash)){
+                local.pCode=slimmed.data();local.codeSize=slimmed.size()*4;ci=&local;finalHash=slimHash;
+                record("slimmed source=%08x bytes=%zu",sourceHash,local.codeSize);
+            }else record("slim failed source=%08x",sourceHash);
+        }catch(...){record("slim failed source=%08x",sourceHash);}
     }
 #endif
 #ifdef AMD_RASTER
@@ -729,6 +750,7 @@ VkResult trace_vkQueuePresentKHR(VkQueue q,const VkPresentInfoKHR *info){
 #ifdef AMD_RASTER
     if(r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR)startup_watch::finish();
     graphics_trace::presented(r);
+    pipecache::tick();
 #endif
     if((queues::usesMarker(queues::mode())) && (r==VK_SUCCESS || r==VK_SUBOPTIMAL_KHR))queues::after(q,info);
     rtstats::add(rtstats::present);
@@ -781,6 +803,9 @@ VkResult trace_vkCreateGraphicsPipelines(VkDevice d,VkPipelineCache c,uint32_t n
 VkResult trace_vkCreateComputePipelines(VkDevice d,VkPipelineCache c,uint32_t n,const VkComputePipelineCreateInfo *i,const VkAllocationCallbacks *a,VkPipeline *o){
     if(stopPipelines(n,o))return VK_ERROR_FEATURE_NOT_PRESENT;
     for(unsigned j=0;j<n;j++)if(!stageInfo(i[j].stage)&&capture()){std::fill_n(o,n,VK_NULL_HANDLE);return VK_ERROR_FEATURE_NOT_PRESENT;}
+#ifdef AMD_RASTER
+    c=pipecache::use(d,c);
+#endif
     auto r=vkCreateComputePipelines(d,c,n,i,a,o);
     if(r==VK_SUCCESS)gpustats::createdPipelines(d,n,i,o);
     record("compute n=%u result=%d",n,r);return r;

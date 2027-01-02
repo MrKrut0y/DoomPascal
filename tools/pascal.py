@@ -142,7 +142,7 @@ def prepare(profile='pascal'):
     for d in [tr.queue,tr.cache,tr.target,Path('evidence')]:
         d.mkdir(parents=True,exist_ok=True)
     promote.tools=ROOT/'spvtools'
-    for tool in ['as','dis','val']:
+    for tool in ['as','dis','val','opt']:
         demand((promote.tools/f'spirv-{tool}.exe').is_file(),'SPIR-V tools missing')
     tr.known.clear()
     log=tr.logfile
@@ -178,7 +178,7 @@ def cleanup():
 REPORT_PATH=None
 def save_lab(report,stats):
     global REPORT_PATH
-    report.update(lab='AMD Polaris Lab 2',experiment=stats.lab())
+    report.update(lab='AMD Polaris Lab 3',experiment=stats.lab())
     report['game_exe_sha256']=getattr(stats,'game_digest',None)
     report['first_frame']=stats.flight()
     if 'profile' not in report:report['profile']=stats.finish()
@@ -202,7 +202,7 @@ def save_lab(report,stats):
     lab_runtime.publish(stats,report)
     payload=json.dumps(report,indent=2).encode()
     if REPORT_PATH is None:
-        name='Polaris-Lab2-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
+        name='Polaris-Lab3-'+str(report['experiment']['mode'])+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())+'.json'
         base=Path(sys.executable).parent if getattr(sys,'frozen',False) else HOME/'evidence'
         REPORT_PATH=base/name
     try:atomic(REPORT_PATH,payload)
@@ -211,7 +211,7 @@ def save_lab(report,stats):
         atomic(REPORT_PATH,payload)
     return REPORT_PATH
 
-def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,method='direct',game_digest=None):
+def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=3,method='direct',game_digest=None):
     global REPORT_PATH
     REPORT_PATH=None
     if not prepared:
@@ -228,7 +228,7 @@ def serve(launch,notify=lambda *args:None,fast=True,prepared=False,lab_mode=1,me
                 stats.started_at=time.time()
                 try:
                     save_lab(dict(version=gpucheck.VERSION,phase='waiting',launch=method),stats)
-                    print('AMD Polaris Lab 2 | '+str(REPORT_PATH),flush=True)
+                    print('AMD Polaris Lab 3 | '+str(REPORT_PATH),flush=True)
                     return pump(launch,notify,hits,loaded,setup,stats)
                 except Exception:
                     if not getattr(stats,'lab_finished',False):
@@ -309,7 +309,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         log.write(json.dumps(row)+'\n')
                 total+=1
                 cached+=int(bool(row.get('cached')))
-                errors+=int(row.get('validation')!='PASS')
+                errors+=int(row.get('validation')!='PASS' and not row.get('optional'))
                 # The DLL now waits only for the response, never the request.
                 try:
                     path.unlink(missing_ok=True)
@@ -364,7 +364,7 @@ def pump(launch,notify,hits,loaded,setup,stats):
                         except (AttributeError,OSError,ValueError,TypeError):pass
                     save_lab(report,stats)
                     stats.lab_finished=True
-                    print('\nAMD Polaris Lab 2 | '+str(REPORT_PATH),flush=True)
+                    print('\nAMD Polaris Lab 3 | '+str(REPORT_PATH),flush=True)
                     if tr.raster and not report['profile']['present']:
                         notify('no_frame',str(REPORT_PATH))
                     if not active and child is not None and isinstance(child.poll(),int) and now-start>3:
@@ -418,7 +418,7 @@ def native_session(launch,notify,baseline):
             time.sleep(1)
 
 def run(action,notify=lambda *args:None,no_intro=False,baseline=False,off=False,
-        *,selection=None,mode='auto',confirm=None,lab_mode=1):
+        *,selection=None,mode='auto',confirm=None,lab_mode=3):
     demand(lab_mode in (1,2,3,4),'Invalid lab mode.')
     demand(not (baseline and off),'Choose one RT mode.')
     # Resolve relative paths before switching to the private shader cache.

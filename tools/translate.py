@@ -3,7 +3,7 @@ Run in the project directory before launching the experimental 'live' configurat
 """
 import argparse, concurrent.futures, json, re, time, hashlib, threading
 from pathlib import Path
-import batch, amd_batch, promote
+import batch, amd_batch, promote, loopcap, slim
 from batch import analyze
 
 queue=Path('build/channel')
@@ -29,13 +29,14 @@ def select(profile):
     raster=keep_fp16 or profile=='rt_off'
     promote.env='vulkan1.3' if raster else 'vulkan1.4'
     analyze=amd_batch.analyze if raster else batch.analyze
-    target=Path('build/polaris-lab2-fp32' if raster else 'build/batch')
-    logfile=Path('evidence/polaris-lab2-fp32.jsonl' if raster else 'evidence/local.jsonl')
-    version=hashlib.sha256(pascal_version.encode()+(source/'amd_batch.py').read_bytes()).hexdigest() if raster else pascal_version
+    target=Path('build/polaris-lab3-fp32' if raster else 'build/batch')
+    logfile=Path('evidence/polaris-lab3-fp32.jsonl' if raster else 'evidence/local.jsonl')
+    # A changed loop cap or slimming must not reuse older conversions.
+    version=hashlib.sha256(pascal_version.encode()+b''.join((source/name).read_bytes() for name in ('amd_batch.py','loopcap.py','slim.py'))).hexdigest() if raster else pascal_version
 
     if keep_fp16:
-        target=Path('build/polaris-lab2-fp16')
-        logfile=Path('evidence/polaris-lab2-fp16.jsonl')
+        target=Path('build/polaris-lab3-fp16')
+        logfile=Path('evidence/polaris-lab3-fp16.jsonl')
         version+='-native'
 
 def publish(path,data):
@@ -60,8 +61,12 @@ def convert(path,raw,sha):
         if hashlib.sha256(data).hexdigest()==previous['converted_sha256']:
             publish(path.with_suffix('.output'),data)
             return dict(previous,cached=True)
-    row=analyze(src,keep_fp16=keep_fp16,target=target) if raster else analyze(src)
-    row['version']=version
+    if raster and slim.selected(raw):row=slim.analyze(src,target)
+    else:
+        row=analyze(src,keep_fp16=keep_fp16,target=target) if raster else analyze(src)
+        if raster and row['validation']=='PASS':loopcap.cap(raw,target/src.name,row)
+    # Usable now, but no later lookup accepts this version, so the cap is tried again.
+    row['version']='retry' if row.get('retry') else version
     if row['validation']!='PASS':
         publish(path.with_suffix('.failed'),b'unsupported')
     else:

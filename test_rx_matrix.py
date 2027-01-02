@@ -49,8 +49,11 @@ with tempfile.TemporaryDirectory(dir=root/'build') as tmp:
                 x=stats.lab()
                 vendor=x['vendor_test']
                 assert vendor['neutral_queries']==(2 if mode in (1,2) else 0)
-                assert len(vendor['hidden'])==(4 if mode in (1,2,3) else 0)
-                assert not vendor['requested_by_engine']
+                assert len(vendor['hidden'])==(3 if mode in (1,2,3) else 0)
+                assert vendor['requested_by_engine']==['VK_AMD_memory_overallocation_behavior']
+                assert x['memory']==dict(overallocation_advertised=True,overallocation_requested=True,
+                    allocation_calls=3,out_of_device_memory=2,first_failed_bytes=512<<20,
+                    first_failed_type=2,largest_failed_bytes=768<<20),x['memory']
                 dispatch=x['dispatch']
                 assert dispatch['non_default_rate_calls']==int(mode!=4)
                 assert len(dispatch['missing'])==7

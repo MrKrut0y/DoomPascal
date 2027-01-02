@@ -1,5 +1,5 @@
-TAG='amd-polaris-lab-2'
-TITLE='Polaris Lab 2'
+TAG='amd-polaris-lab-3'
+TITLE='Polaris Lab 3'
 SERIES='amd-polaris-lab'
-NUMBER=2
+NUMBER=3
 EXE='DoomPascal-Polaris.exe'

@@ -7,6 +7,7 @@
 #define AMD_RASTER 1
 
 #include "../src/proxy.cpp"
+#include "fake_pipeline_cache.hpp"
 #include <cassert>
 #include <thread>
 static bool fail=false;
@@ -21,10 +22,11 @@ VkResult VKAPI_CALL vkCreateShaderModule(VkDevice,const VkShaderModuleCreateInfo
 void VKAPI_CALL vkDestroyShaderModule(VkDevice,VkShaderModule m,const VkAllocationCallbacks*){
     if(m==t)destroyed++;
 }
-VkResult VKAPI_CALL vkCreateGraphicsPipelines(VkDevice,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* i,const VkAllocationCallbacks*,VkPipeline*){
+VkResult VKAPI_CALL vkCreateGraphicsPipelines(VkDevice,VkPipelineCache cache,uint32_t n,const VkGraphicsPipelineCreateInfo* i,const VkAllocationCallbacks*,VkPipeline*){
     unsigned mode=rtstats::labMode();
     assert(n==1 && i->pStages[0].module==v);
     assert(i->flags==0);
+    assert(cache==fakeCache);
     assert(i->pStages[1].module==f);
     calls++;
     return calls==1 ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
@@ -131,5 +133,5 @@ int main(){
     }
     remember(d,v,0x9415039a,320);remember(d,f,0x30065163,320,true);
     assert(!pair(d,s));forget(d);
-    assert(calls==3 && destroyed==0);
+    assert(calls==3 && destroyed==0 && cachesMade==1);
 }

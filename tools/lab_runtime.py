@@ -20,7 +20,7 @@ def modes(t):
     if RX or POLARIS:return {
         1:t('Generic vendor ID and AMD extension filter','Нейтральный ID производителя и фильтр расширений AMD'),
         2:t('Same as 1, with startup videos','Как в режиме 1, с заставками'),
-        3:t('AMD extension filter only','Только фильтр расширений AMD'),
+        3:t('Keep AMD vendor ID and filter extensions','Исходный ID и фильтр расширений AMD'),
         4:t('Serial control','Контрольный запуск с последовательной сборкой')}
     auto=t('Standard launch (automatic profile)','Стандартный запуск (автопрофиль)')
     return {1:'RT Off',2:auto}
