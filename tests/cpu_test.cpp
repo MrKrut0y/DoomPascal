@@ -137,7 +137,8 @@ int main(){
     assert(!apply(empty,Op{2,0,2,4}));
     std::puts("PASS decoder: 6144 VPCMPEQD register forms and FMA3 memory decoding");
     LONG64 stats[field_count]{};
-    start(stats);
+    LONG64 threads[threadWords]{};
+    start(stats,threads);
     const bool hw=stats[state]==native;
     const bool hf=__builtin_cpu_supports("fma");
     if(hw && !hf){std::puts("AVX2 without FMA3 is outside this test profile");return 2;}
@@ -278,6 +279,35 @@ int main(){
        stats[legacy_links]-links!=8192 || stats[extended_links]<4096 ||
        stats[unknown] || stats[bad_context])return 18;
     if(!check_half(stats,h16)){std::puts("FAIL F16C conversion or exception counters");return 20;}
+    // A silent numeric test: four independent decaying signals, 4 fused
+    // stages per step. Check the first attack and tiny, near-silent tails
+    // with the common audio MXCSR settings, without opening any sound device.
+    const unsigned original=_mm_getcsr();
+    for(unsigned mode:{0x1f80u,0x9fc0u}){
+        TestVec signal[3]{},actual{},expected{};
+        signal[2].fill(0x3f700000u);
+        for(unsigned t=0;t<4096;++t){
+            for(unsigned j=0;j<4;++j)
+                signal[0][j]=t%512==0 ? (0x3d800000u-(j<<23))|((j&1)<<31) : 0u;
+            _mm_setcsr(mode);
+            if(hf)run_chain(signal,&expected,0);
+            else for(unsigned j=0;j<4;++j){
+                unsigned csr=mode;
+                auto x=signal[1][j];
+                for(int n=0;n<4;++n)x=fused::lane(x,signal[2][j],signal[0][j],false,false,csr);
+                expected[j]=x;
+            }
+            _mm_setcsr(mode);
+            run_chain(signal,&actual,hf);
+            if(expected!=actual){std::puts("FAIL signal decay");return 22;}
+            signal[1]=actual;
+        }
+    }
+    _mm_setcsr(original);
+    auto row=threads+threadStride*((GetCurrentThreadId()>>2)%threadSlots);
+    if(row[1]!=stats[timed] || row[3]!=stats[ticks] || row[4]!=stats[peak_ticks] ||
+        row[5]!=stats[slow_samples] || !row[6] || !row[2])return 21;
+    std::puts("PASS guarded FMA reads, 32768 signal decay values and per-thread timing");
     if(test)RemoveVectoredExceptionHandler(test);
     stop();
     std::printf("PASS Windows exceptions=%lld incorrect=0, all eight lanes, source preserved\n",stats[handled]);

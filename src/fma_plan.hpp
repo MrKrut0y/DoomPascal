@@ -55,7 +55,7 @@ inline unsigned replay(CONTEXT& c,ChainState& chain,Sample* sample,const Plan& p
             continue;
         }
         for(unsigned j=0;j<s.count;j++)
-            if(!run_gap(c,chain.high,plan.gap[s.first+j],sample?&sample->reads:nullptr))return n;
+            if(!run_gap(c,chain.high,plan.gap[s.first+j],sample?&sample->reads:nullptr,&chain.window))return n;
         if(!apply(c,s.op,sample,&chain))break;
         if(s.legacy)++chain.sse_links;
         if(s.extended)++chain.extended;

@@ -8,6 +8,7 @@
 #include "f16c.hpp"
 #include "cpu_cache.hpp"
 #include "packed_fma.hpp"
+#include "cpu_reads.hpp"
 #include "register_gap.hpp"
 #include <immintrin.h>
 namespace cpu_lab {
@@ -37,7 +38,7 @@ struct Sample {
     }
 };
 // Only reuse the AVX state pointer during this one exception.
-struct ChainState { M128A* high=nullptr; unsigned sse_links=0,extended=0; };
+struct ChainState { M128A* high=nullptr; unsigned sse_links=0,extended=0; ReadWindow window{}; };
 inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* chain=nullptr) noexcept {
     constexpr DWORD basic=CONTEXT_INTEGER|CONTEXT_CONTROL;
     if ((c.ContextFlags&basic)!=basic || o.kind==Kind::invalid) return false;
@@ -80,7 +81,10 @@ inline bool apply(CONTEXT& c, const Op& o, Sample* sample=nullptr,ChainState* ch
     }else{
         if(o.memory){
             auto before=sample?stamp():0;
-            if(!readOperand(address(c,o),b.v,o.bytes))return false;
+            const auto addr=address(c,o);
+            if(chain && o.kind==Kind::fma){
+                if(!chain->window.load(c,addr,b.v,o.bytes))return false;
+            }else if(!readOperand(addr,b.v,o.bytes))return false;
             if(sample)sample->reads+=stamp()-before;
         }else b=read(o.rhs);
         if(o.kind==Kind::fma){
@@ -209,7 +213,7 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
                 legacy|=gap[i].legacy;
                 extended|=gap[i].extended;
                 memory|=gap[i].operand.memory;
-                if(!run_gap(c,chain->high,gap[i],sample?&sample->reads:nullptr)){
+                if(!run_gap(c,chain->high,gap[i],sample?&sample->reads:nullptr,&chain->window)){
                     if(writer)writer->key.store(0,std::memory_order_release);
                     return extra;
                 }
@@ -240,6 +244,30 @@ inline unsigned adjacent(CONTEXT& c, size_t available, Sample* sample=nullptr,
         writer->key.store(start,std::memory_order_release);
     }
     return extra;
+}
+// Only sampled exceptions enter this bounded table. The launcher replaces
+// TIDs with session-local slots and never exports raw thread descriptions.
+constexpr unsigned threadSlots=32,threadStride=8,threadWords=threadSlots*threadStride+1;
+inline volatile LONG64* threadStats=nullptr;
+inline void record_thread(const ChainState& chain,unsigned fma,LONG64 elapsed,bool slow) noexcept {
+    if(!threadStats)return;
+    const auto id=GetCurrentThreadId();
+    for(unsigned i=0;i<threadSlots;i++){
+        auto row=threadStats+threadStride*(((id>>2)+i)%threadSlots);
+        auto owner=row[0];
+        if(!owner)owner=InterlockedCompareExchange64(row,id,0);
+        if(owner && owner!=id)continue;
+        // A live TID has a single writer. Each 64-bit counter is aligned.
+        ++row[1];
+        row[2]+=fma;
+        row[3]+=elapsed;
+        if(elapsed>row[4])row[4]=elapsed;
+        row[5]+=unsigned(slow);
+        row[6]+=chain.window.quick;
+        row[7]+=chain.window.checked;
+        return;
+    }
+    InterlockedIncrement64(threadStats+threadWords-1);
 }
 inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     const auto& e=*event->ExceptionRecord;
@@ -349,8 +377,9 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
                 maximum=prior;
             }
             LARGE_INTEGER frequency{};
-            if(QueryPerformanceFrequency(&frequency) && elapsed>=frequency.QuadPart/10000)
-                InterlockedIncrement64(counters+slow_samples);
+            const bool slow=QueryPerformanceFrequency(&frequency) && elapsed>=frequency.QuadPart/10000;
+            if(slow)InterlockedIncrement64(counters+slow_samples);
+            record_thread(chain,details.count,elapsed,slow);
             for(unsigned i=0;i<details.count;++i)
                 InterlockedIncrement64(counters+form_base+details.forms[i]);
             InterlockedIncrement64(counters+timed);
@@ -358,7 +387,8 @@ inline LONG CALLBACK on_fault(EXCEPTION_POINTERS* event) noexcept {
     }
     return EXCEPTION_CONTINUE_EXECUTION;
 }
-inline void start(volatile LONG64* report) noexcept {
+inline void start(volatile LONG64* report,volatile LONG64* threads=nullptr) noexcept {
+    threadStats=threads;
     InterlockedExchange64(report+process_id,GetCurrentProcessId());
     State mode=detect();
     if(mode==enabled){

@@ -33,10 +33,8 @@ inline bool run_block(CONTEXT& c,ChainState& chain,Sample* sample,const PlanStep
         auto addr=address(c,s->op);
         const SIZE_T bytes=16*s->loads;
         if(addr<65536 || bytes>page_left(addr) || addr+bytes<addr)return false;
-        SIZE_T got=0;
         const auto t=sample?stamp():0;
-        const bool ok=ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<const void*>(addr),
-                                        data,bytes,&got) && got==bytes;
+        const bool ok=chain.window.load(c,addr,data,unsigned(bytes));
         if(sample)sample->reads+=stamp()-t;
         if(!ok)return false; // no commit, retry through the ordinary per-op path
         if(sample)sample->saved_reads+=s->loads-1;

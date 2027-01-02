@@ -59,9 +59,9 @@ run(sys.executable,'-m','PyInstaller','--noconfirm','--noupx','--onefile','--con
     '--name','DoomPascal','--distpath',dist,'--specpath','.',
     '--add-data','tools/amd_batch.py;tools','--add-data','tools/promote.py;tools','--add-data','tools/batch.py;tools',*bundle,'tools/launcher.py')
 from zipfile import ZipFile, ZIP_DEFLATED
-archive=Path('DoomPascal-0.6.3-beta-cpu-preview-2.zip')
+archive=Path('DoomPascal-0.6.3-beta-cpu-preview-3.zip')
 images=['evidence/gameplay.png','evidence/launcher-en.png','evidence/launcher-ru.png']
-for name in ['README.md','README.ru.md','ALPHA.md',*images]:
+for name in ['README.md','README.ru.md','ALPHA.md','CPU-PREVIEW.md',*images]:
     (dist/name).parent.mkdir(parents=True,exist_ok=True)
     copy(Path(name),dist/name)
 with ZipFile(archive,'w',ZIP_DEFLATED) as z:
@@ -74,7 +74,7 @@ with ZipFile(archive,'w',ZIP_DEFLATED) as z:
     linux=b/'linux/libDoomPascal.so'
     assert linux.read_bytes()[:6]==b'\x7fELF\x02\x01'
     z.write(linux,'DoomPascal/linux/layer/libDoomPascal.so')
-    for name in ['DoomPascal.exe','README.md','README.ru.md','ALPHA.md',*images]:
+    for name in ['DoomPascal.exe','README.md','README.ru.md','ALPHA.md','CPU-PREVIEW.md',*images]:
         z.write(dist/name,'DoomPascal/'+name)
     for name in ('Python','PyInstaller','SPIRV-Tools','SPIRV-Headers','Vulkan-Headers','Apache-2.0','MIT'):
         z.write(licenses/(name+'.txt'),'DoomPascal/licenses/'+name+'.txt')

@@ -11,7 +11,7 @@ import issue_report as reports
 import report_files
 import build_catalog as builds
 
-CPU_TESTS=12
+CPU_TESTS=13
 BG='#222324'
 BAR='#1c1d1e'
 FG='#f3f3f3'
@@ -47,7 +47,7 @@ class Window:
         self.mode=tk.IntVar(value=1)
         self.mode.trace_add('write',lambda *_:self.describe())
         self.scale=root.winfo_fpixels('1i')/96
-        root.title('DoomPascal '+self.version.replace('-beta',' Beta')+' | CPU Preview 2')
+        root.title('DoomPascal '+self.version.replace('-beta',' Beta')+' | CPU Preview 3')
         root.configure(bg=BG)
         root.resizable(False,False)
         root.option_add('*Font','{Segoe UI} 10')

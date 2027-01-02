@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     root=tk.Tk();root.withdraw()
     win=desktop.Window(root,api)
     wait()
-    assert 'CPU Preview 2' in root.title()
+    assert 'CPU Preview 3' in root.title()
     assert win.gpu['pci']=='1002:731f' and win.gpu['vram_mib']=='8192'
     assert not win.extended.get() and not win.guard.get() and not win.cpu_auto.get() and not win.polaris.get()
     assert all(b['state']=='disabled' for b in win.controls[:2])
@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp,ExitStack() as stack:
     print('PASS CPU and selected GPU defaults, blocked devices, manual changes')
     win.test_button.invoke();wait()
     assert all(b['state']=='disabled' for b in win.controls[:2])
-    assert win.cpu_check=='12/12 PASS',win.cpu_check
+    assert win.cpu_check=='13/13 PASS',win.cpu_check
     win.radios[2].invoke();win.controls[3].invoke()
     assert win.extended.get() and win.guard.get() and win.controls[2].cget('state')=='disabled'
     win.radios[0].invoke();assert not win.guard.get()

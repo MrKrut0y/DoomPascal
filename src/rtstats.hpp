@@ -16,7 +16,8 @@ constexpr unsigned shaderRows=1024,shaderWords=4;
 constexpr unsigned logWords=2, labWords=904, guardWords=18, lossWords=8+64*6;
 constexpr unsigned cpuOffset=count+4+shaderRows*shaderWords+logWords;
 constexpr unsigned freezeOffset=cpuOffset+cpu_lab::field_count;
-constexpr unsigned totalWords=freezeOffset+labWords+guardWords+lossWords;
+constexpr unsigned threadsOffset=freezeOffset+labWords+guardWords+lossWords;
+constexpr unsigned totalWords=threadsOffset+cpu_lab::threadWords;
 constexpr LONG64 disableCpu=256, diagnostics=512, experimentalPolaris=1024;
 static_assert(cpu_lab::field_count==302);
 enum Mode : LONG64 { fifo=1, paced=2, acquire=3, fence=4, previous=5, onSubmit=6, onImage=7 };
@@ -27,7 +28,7 @@ struct View {
         wchar_t root[MAX_PATH]{};
         auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",root,MAX_PATH);
         if(!n || n>=MAX_PATH-64)return;
-        wcscat(root,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-cpu-preview2");
+        wcscat(root,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-cpu-preview3");
         HANDLE h=CreateFileW(root,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         if(h==INVALID_HANDLE_VALUE)return;
         char token[32];DWORD got=0;
@@ -46,7 +47,7 @@ struct View {
         CloseHandle(m);
         if(data){
             InterlockedIncrement64(data+attached);
-            if(!(data[count+3]&disableCpu))cpu_lab::start(data+cpuOffset);
+            if(!(data[count+3]&disableCpu))cpu_lab::start(data+cpuOffset,data+threadsOffset);
         }
     }
     ~View(){

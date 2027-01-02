@@ -34,7 +34,7 @@ struct Link {
         wchar_t path[MAX_PATH]{};
         auto n=GetEnvironmentVariableW(L"LOCALAPPDATA",path,MAX_PATH);
         if(!n || n>=MAX_PATH-64)return;
-        wcscat(path,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-cpu-preview2");
+        wcscat(path,L"\\DoomPascalAlpha1\\build\\channel-v3\\profile-cpu-preview3");
         HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
         if(f==INVALID_HANDLE_VALUE)return;
         char key[32];DWORD got=0;

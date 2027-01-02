@@ -4,9 +4,11 @@
 
 > Пока кто-то запускает DOOM на тесте на беременность. Я запустил DOOM: The Dark Ages на GTX 1080 Ti.
 
+**[CPU Preview 3](CPU-PREVIEW.md)** для Windows. Проверяем, поможет ли ускорение эмуляции FMA убрать треск звука на процессорах с AVX без AVX2. Перед запуском убавьте громкость. После игры нажмите **Сохранить отчёт**.
+
 **DoomPascal 0.6.3 Beta** — экспериментальный мод для видеокарт NVIDIA GeForce, NVIDIA Quadro, AMD Radeon и Intel. Он работает через Vulkan и позволяет запустить игру на некоторых картах без аппаратной трассировки лучей.
 
-**Запуски на предыдущих версиях.** Я проверил игру на **GTX 1080 Ti**. Также подтверждена работа на [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 5700**](https://github.com/MrKrut0y/DoomPascal/issues/22#issuecomment-8251648107), [**Radeon RX 6300 OEM (2 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/25) и [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
+**Запуски на предыдущих версиях.** Я проверил игру на **GTX 1080 Ti**. Также подтверждена работа на [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 970**](https://github.com/MrKrut0y/DoomPascal/issues/20#issuecomment-8285398553) (CPU Preview 2, есть искажения звука), [**GTX 1060 (6 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**GTX 1660 Ti**](https://github.com/MrKrut0y/DoomPascal/issues/34) (Fedora Linux 45), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 5700**](https://github.com/MrKrut0y/DoomPascal/issues/22#issuecomment-8251648107), [**Radeon RX 6300 OEM (2 ГБ)**](https://github.com/MrKrut0y/DoomPascal/issues/25) и [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
 **Хотите проверить свою видеокарту?** [Поделитесь результатом в Issues](https://github.com/MrKrut0y/DoomPascal/issues/new). Укажите модель карты, объём видеопамяти, драйвер, ОС, версию мода и до какого момента удалось дойти. Если загрузили уровень, добавьте настройки и FPS. Особенно интересны результаты на Intel, Radeon и в [Linux через Proton](#linux).
 
@@ -25,7 +27,7 @@
 ## Windows · Установка и запуск
 
 1. Закройте игру и её лаунчер. Сделайте резервную копию сохранений.
-2. Скачайте **DoomPascal-0.6.3-beta.zip** и распакуйте весь архив в отдельную папку вне каталога игры.
+2. Скачайте **DoomPascal-0.6.3-beta-cpu-preview-3.zip** и распакуйте весь архив в отдельную папку вне каталога игры.
 3. Откройте **DoomPascal.exe** без прав администратора. Если игра установлена через Steam, сначала откройте Steam.
 4. Проверьте путь к игре и способ запуска в верхней части окна. Если нужно выбрать другую папку, нажмите **Обзор…**.
 5. Выберите режим и нажмите **Играть**. Первый запуск может занять несколько минут.
@@ -76,7 +78,7 @@ DoomPascal ничего не отправляет автоматически. Т
 
 **Графика Intel** поддерживается экспериментально в Windows и Linux (Proton). На совместимых Iris Xe и UHD без трассировки лаунчер выбирает RT Off, на Arc с нужными функциями Vulkan — RT Performance. Есть [подтверждение запуска на Intel Iris Xe](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
-**Эмуляция CPU · Авто** в Windows помогает на процессорах с AVX без AVX2. Мод эмулирует часть недостающих инструкций. На процессорах с AVX2 обработчик не включается. Кнопка **Проверить CPU** запускает отдельный тест без игры. Даже 10/10 PASS не гарантирует запуск или стабильный FPS.
+**Эмуляция CPU · Авто** в Windows помогает на процессорах с AVX без AVX2. Мод эмулирует часть недостающих инструкций. На процессорах с AVX2 обработчик не включается. Кнопка **Проверить CPU** запускает отдельный тест без игры. Даже 13/13 PASS не гарантирует запуск или стабильный FPS.
 
 **Встроенная графика AMD** поддерживается экспериментально в Windows и Linux (Proton). Лаунчер выбирает RT Performance или RT Off по возможностям Vulkan. Геймплей на встроенной графике пока не проверен.
 

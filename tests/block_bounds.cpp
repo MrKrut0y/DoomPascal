@@ -50,6 +50,19 @@ int main(){
     assert(mem && VirtualAlloc(mem,4096,MEM_COMMIT,PAGE_READWRITE));
     c.Rcx=uintptr_t(mem+4080);c.Rip=4096;
     assert(replay(c,chain,&sample,p)==1 && c.Rip==4102);
+    ReadWindow w{};
+    unsigned char out[16]{};
+    c.Rsp=0;
+    assert(w.load(c,uintptr_t(mem+10),out,16) && w.checked==1);
+    mem[10]=37;
+    assert(w.load(c,uintptr_t(mem+10),out,16) && w.quick==1 && out[0]==37);
+    assert(!w.load(c,uintptr_t(mem+4090),out,16));
+    // A validated page may become unreadable. Check the SEH boundary.
+    DWORD oldProtect;
+    assert(VirtualProtect(mem,4096,PAGE_NOACCESS,&oldProtect));
+    out[0]=29;
+    assert(!w.load(c,uintptr_t(mem+10),out,16) && out[0]==29);
+    assert(!w.load(c,UINTPTR_MAX-8,out,16));
     assert(VirtualFree(mem,0,MEM_RELEASE));
     for(unsigned i=0;i<5;i++){
         auto old=p.step[1];

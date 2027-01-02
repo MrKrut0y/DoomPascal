@@ -1,37 +1,23 @@
-# CPU Preview 2 for issue #20
+# CPU Preview 3 · Windows x64
 
-This Windows build adds F16C fallback for AVX-only processors such as the Core i7-2600. It handles VEX-encoded VCVTPS2PH and VCVTPH2PS with XMM and YMM inputs or outputs. The original issue report contained `c4 e3 79 1d c0 00` (an in-place VCVTPS2PH). The CPU test includes those exact bytes.
+This test build targets crackling or distorted audio reported in [#20](https://github.com/MrKrut0y/DoomPascal/issues/20), [#33](https://github.com/MrKrut0y/DoomPascal/issues/33) and [#35](https://github.com/MrKrut0y/DoomPascal/issues/35). The cause is still under investigation. This build leaves Windows sound settings and thread priorities alone. CPUs with AVX2 keep using the normal hardware path.
 
-Extract the ZIP into a separate folder. Open **DoomPascal.exe**, check the **CPU Preview 2** title and click **Run CPU test**. The expected result is **12/12 PASS**. Keep **CPU fallback · Auto** enabled on AVX-only systems. After a launch, use **Save report**. The archive's `cpu.json` includes `emulated_vcvtps2ph` and `emulated_vcvtph2ps` for the game session. The standalone CPU test does not increment either game counter.
+## Test in the game
 
-The emulator leaves unmasked SIMD exceptions to the normal Windows exception path. Memory destinations must fit within a single committed read/write region. It never changes page protections. Automatic selection on AVX2 systems and the Linux build are unchanged.
+1. Extract the archive into its own folder. Open **DoomPascal.exe** and check for **CPU Preview 3** in the title.
+2. Click **Run CPU test**. Expect **13/13 PASS**. This includes a silent numerical test of four decaying signals, including very small values. It cannot check actual playback.
+3. Start with low volume. On processors with AVX but no AVX2, leave **CPU fallback · Auto** enabled. Use the same launch mode and settings as before. Listen to menu sounds, speech in a cutscene and a short fight. Stop if the sound becomes uncomfortable.
+4. Exit the game and click **Save report**. Attach the ZIP to your issue if you want to share it. Mention where the sound changed and roughly when it started. No audio is recorded.
 
-The standalone tests use a Windows exception marker on hardware with F16C. The separate `tests/f16c_values.cpp` comparison against hardware covered all 65,536 half inputs, rounding modes, NaNs, denormals and status flags. All 2,590,272 value and flag comparisons matched. A successful test does not establish that the game will start on the i7-2600.
+## Проверка в игре
 
-## Previous CPU Preview
+1. Распакуйте архив в отдельную папку. Откройте **DoomPascal.exe** и проверьте, что в заголовке указано **CPU Preview 3**.
+2. Нажмите **Проверить CPU**. Ожидаемый результат — **13/13 PASS**. Тест проверяет вычисления на затухающем сигнале без воспроизведения звука.
+3. Начните с низкой громкости. На процессоре с AVX без AVX2 оставьте **Эмуляция CPU · Авто** включённой. Сохраните прежний режим запуска и настройки. Сравните звуки меню, речь в кат-сцене и короткий бой. При резком громком звуке остановите тест.
+4. После выхода из игры нажмите **Сохранить отчёт**. Если хотите поделиться результатом, прикрепите ZIP к своему обсуждению и укажите, где и примерно когда появился треск. Программа не записывает звук.
 
-Local Windows experiment based on 0.6.3 Beta, commit `30082c2`. The automatic CPU selection is unchanged. An AVX2 machine takes the normal hardware path. Use the same game build and graphics settings for both runs and save each report before the next run.
+## What changed
 
-The first unsupported instruction still raises a Windows exception. Subsequent validated instructions in a cached chain can use a precompiled AVX1 kernel for two to eight packed 128-bit VFMADD operations. Consecutive data operands on one page can share a checked read. The kernel retains no operand values between calls. It falls back to precise arithmetic for special cases. The emulator can also continue past register-only VMINPS, VMAXPS, VSQRTPS and VDIVPS. No executable patching or runtime code generation is used.
+The emulator can load 16-byte vectors directly from the active stack or a page already read successfully in the same instruction chain. Each direct load has a Windows exception handler. Cross-page loads keep the checked path. No operand values or page hints survive the chain.
 
-## Local measurements
-
-Run `python tests/bench_preview.py` from this checkout with CPU Lab 10 in the sibling directory `cpu-lab10`. The benchmark uses real Windows exceptions with test markers on a laptop with hardware FMA3. It alternates versions and discards the first two pairs. Times below are medians of ten runs in microseconds per chain. Each run uses 20,000 chains.
-
-| Synthetic sequence | Lab 10 | Preview | Exceptions before → after |
-|---|---:|---:|---:|
-| Four register FMAs | 1.2704 | 1.2448 | 20,000 → 20,000 |
-| Five FMAs with two adjacent loads | 1.7125 | 1.5867 | 20,000 → 20,000 |
-| Five FMAs separated by VMAXPS | 3.1373 | 1.7896 | 40,000 → 20,000 |
-
-The register-only difference is small compared with run-to-run variation. The last case intentionally uses a newly supported instruction. Its frequency in the game is unknown. These measurements do not predict frame rate on the i5-3470.
-
-The preview passed 50,000 comparisons of three complete YMM registers and MXCSR against hardware. A distinct regression test in `tests/block_bounds.cpp` exercises failed reads, page boundaries and rounding modes. The old implementation set an extra denormal flag in an invalid infinity operation. The preview corrects this.
-
-## What to check on the i5
-
-Compare the same section at the start of the level, using the same camera and settings. Check the report for `exception_calls` per active second, frame pacing, available memory, `unsupported` and `missing_context_or_operand`. The three new fields are sampled counts, not session totals.
-
-- `sampled_block_fma` counts FMA operations handled inside a compiled block, including exact fallback lanes.
-- `sampled_saved_reads` counts separate operand reads saved by combining adjacent operands.
-- `sampled_new_fma_links` counts cached FMA links across one or more newly supported register operations.
+In the report ZIP, `cpu.json` includes `sampled_threads`. The table covers at most 32 thread slots. Counts reflect sampled handler calls, roughly one in 64. `fast_reads` and `checked_reads` refer to FMA chains, including intervening loads. `peak_us` measures sampled handler time, excluding Windows exception dispatch. `audio_name_match` only indicates that the thread description contained an audio keyword. Unnamed threads can also process sound. Thread names and IDs stay out of the report.

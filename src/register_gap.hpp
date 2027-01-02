@@ -1,4 +1,5 @@
 #pragma once
+#include "cpu_reads.hpp"
 #include "vector_apply.hpp"
 #include <emmintrin.h>
 
@@ -153,7 +154,7 @@ inline bool decode_gap(const unsigned char* p,size_t n,GapOp& g) noexcept {
     g.size=o.size;
     return true;
 }
-inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g,LONG64* read_ticks=nullptr) noexcept {
+inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g,LONG64* read_ticks=nullptr,ReadWindow* window=nullptr) noexcept {
     auto regs=c.FltSave.XmmRegisters;
     const auto& o=g.operand;
     uint32_t x[4],y[4]{},out[4];
@@ -165,7 +166,7 @@ inline bool run_gap(CONTEXT& c,M128A* high,const GapOp& g,LONG64* read_ticks=nul
         if(aligned && (addr&15))return false;
         LARGE_INTEGER start,end;
         if(read_ticks)QueryPerformanceCounter(&start);
-        if(!readOperand(addr,y,o.bytes))return false;
+        if(!(window?window->load(c,addr,y,o.bytes):readOperand(addr,y,o.bytes)))return false;
         if(read_ticks){
             QueryPerformanceCounter(&end);
             *read_ticks+=end.QuadPart-start.QuadPart;

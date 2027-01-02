@@ -3,6 +3,18 @@ import ctypes, json, os, sys, tempfile
 sys.path.insert(0, 'tools')
 import rtstats, io, zipfile, issue_report
 
+if hasattr(rtstats.kernel,'SetThreadDescription'):
+    import threading
+    found=[]
+    def label_test():
+        k=rtstats.kernel
+        if k.SetThreadDescription(ctypes.c_void_p(-2),'WwiseAudio demo')>=0:
+            found.append(rtstats.thread_hint(os.getpid(),k.GetCurrentThreadId()))
+    t=threading.Thread(target=label_test)
+    t.start()
+    t.join()
+    assert found==['audio_name_match'],found
+
 with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     queue=Path(tmp)/'build/channel-v3'
     queue.mkdir(parents=True)
@@ -19,7 +31,10 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
         words[34+12*8+2]=42
         words[34+29*8+4]=12
         rtstats.CPU.pack_into(s.view,rtstats.LOG_OFFSET+rtstats.LOG_ID.size,*words)
-        s.progress(queue,0)
+        rtstats.THREAD.pack_into(s.view,rtstats.THREAD_OFFSET,387654,5,21,f.value//1000,f.value//2500,2,7,3)
+        from unittest.mock import patch
+        with patch.object(rtstats,'thread_hint',return_value='audio_name_match'):
+            s.progress(queue,0)
         s.progress(queue,4)
         d=json.loads(dest.read_text())
         assert d['phase']=='running' and d['mode']=='avx_fallback'
@@ -61,10 +76,14 @@ with tempfile.TemporaryDirectory(dir=Path('build').resolve()) as tmp:
     assert d['min_available_ram_mb']==min(i['available_ram_mb'] for i in d['recent_samples']+d['recent_windows'])
     assert d['extended_fma_links']==33 and d['chains_over_16']==7 and d['chains_at_32']==5
     info=report.collect('restored')
-    info['cpu_test']='12/12 PASS'
+    info['cpu_test']='13/13 PASS'
     with zipfile.ZipFile(io.BytesIO(issue_report.archive(info))) as z:
         counts=json.loads(z.read('cpu.json'))
+        row=counts['sampled_threads']['threads'][0]
+        assert row['hint']=='audio_name_match' and row['fast_reads']==7 and row['checked_reads']==3
+        assert row['samples']==5 and row['mean_us']==200 and row['peak_us']==400
+        assert '387654' not in json.dumps(counts)
         assert counts['emulated_vcvtps2ph']==1210 and counts['emulated_vcvtph2ps']==2130
-        assert b'CPU test 12/12 PASS' in z.read('system.txt')
-    print('PASS CPU Preview 2 counters and test status in report ZIP')
+        assert b'CPU test 13/13 PASS' in z.read('system.txt')
+    print('PASS CPU Preview 3 counters and test status in report ZIP')
     print('PASS sampled timing, counter offsets, refresh, available RAM and final history')

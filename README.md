@@ -4,9 +4,11 @@
 
 > Someone got DOOM running on a pregnancy test. I got DOOM: The Dark Ages running on a GTX 1080 Ti.
 
+**[CPU Preview 3](CPU-PREVIEW.md)** for Windows. We are testing whether faster FMA emulation reduces audio crackling on processors with AVX but no AVX2. Start at low volume and click **Save report** after playing.
+
 **DoomPascal 0.6.3 Beta** is an experimental Vulkan mod for NVIDIA GeForce, NVIDIA Quadro, AMD Radeon and Intel GPUs. It can run the game on some cards without hardware ray tracing.
 
-**Reports from earlier releases.** I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 1060 (6 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 5700**](https://github.com/MrKrut0y/DoomPascal/issues/22#issuecomment-8251648107), [**Radeon RX 6300 OEM (2 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/25), and [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
+**Reports from earlier releases.** I tested the game on the **GTX 1080 Ti**. The game is also confirmed to work on the [**GTX 1080**](https://github.com/MrKrut0y/DoomPascal/issues/1#issuecomment-8128559938), [**GTX 970**](https://github.com/MrKrut0y/DoomPascal/issues/20#issuecomment-8285398553) (CPU Preview 2, audio distortion reported), [**GTX 1060 (6 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/9#issue-7336088484), [**GTX 1650 (4 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/8#issue-7330981135), [**GTX 1660 SUPER**](https://github.com/MrKrut0y/DoomPascal/issues/27), [**GTX 1660 Ti**](https://github.com/MrKrut0y/DoomPascal/issues/34) (Fedora Linux 45), [**RTX 3070**](https://github.com/MrKrut0y/DoomPascal/issues/3#issuecomment-8132603100), [**Quadro P3200**](https://github.com/MrKrut0y/DoomPascal/issues/26), [**Radeon RX 5700**](https://github.com/MrKrut0y/DoomPascal/issues/22#issuecomment-8251648107), [**Radeon RX 6300 OEM (2 GB)**](https://github.com/MrKrut0y/DoomPascal/issues/25), and [**Intel Iris Xe**](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
 **Want to test your GPU?** [Share your results in Issues](https://github.com/MrKrut0y/DoomPascal/issues/new). Include your GPU, VRAM, driver, OS, mod version and how far you got. If you played a level, add your settings and FPS. Reports from Intel, Radeon and [Linux/Proton](#linux) users are especially welcome.
 
@@ -25,7 +27,7 @@ The launcher checks your CPU and selected GPU. It selects **CPU fallback** and *
 ## Windows · Install and play
 
 1. Close the game and its launcher. Back up your saves.
-2. Download **DoomPascal-0.6.3-beta.zip** and extract the entire archive into a new folder outside the game directory.
+2. Download **DoomPascal-0.6.3-beta-cpu-preview-3.zip** and extract the entire archive into a new folder outside the game directory.
 3. Open **DoomPascal.exe** without administrator privileges. For a Steam installation, start Steam first.
 4. Check the game folder and launch method at the top of the window. Click **Browse…** to select another folder.
 5. Select a mode and click **Play**. The first launch can take several minutes.
@@ -76,7 +78,7 @@ On RX 5000 cards, RT Off uses native FP16 when the driver supports `shaderFloat1
 
 **Intel graphics** are experimental on Windows and Linux (Proton). Compatible Iris Xe and UHD GPUs without ray tracing default to RT Off. Arc GPUs with the required Vulkan features default to RT Performance. [An Intel Iris Xe user confirmed a successful launch](https://github.com/MrKrut0y/DoomPascal/issues/18#issuecomment-8218548336).
 
-**CPU fallback · Auto** emulates selected instructions on Windows CPUs with AVX but no AVX2. The handler stays inactive on AVX2 CPUs. **Run CPU test** checks the emulation without starting the game. A 10/10 PASS does not guarantee that the game will launch or run smoothly.
+**CPU fallback · Auto** emulates selected instructions on Windows CPUs with AVX but no AVX2. The handler stays inactive on AVX2 CPUs. **Run CPU test** checks the emulation without starting the game. A 13/13 PASS does not guarantee that the game will launch or run smoothly.
 
 **AMD integrated graphics** are supported experimentally on Windows and Linux (Proton). The launcher selects RT Performance or RT Off based on Vulkan support. Gameplay on integrated GPUs is unverified.
 

@@ -68,6 +68,29 @@ LOSS_OFFSET=FREEZE_OFFSET+904*8+8+fg4.DATA.size
 LOSS_ROWS=64
 LOSS_BYTES=(8+LOSS_ROWS*6)*8
 assert 8+fg4.DATA.size==18*8
+THREAD_OFFSET=LOSS_OFFSET+LOSS_BYTES
+THREAD=struct.Struct('<8Q')
+THREAD_SLOTS=32
+MAPPING_SIZE=THREAD_OFFSET+THREAD_SLOTS*THREAD.size+8
+
+def thread_hint(pid,tid):
+    """Match only known audio keywords outside the game. Do not retain names."""
+    if not pid or not tid or not hasattr(kernel,'GetThreadDescription'):return 'unknown'
+    kernel.OpenThread.restype=ctypes.c_void_p
+    h=ctypes.c_void_p(kernel.OpenThread(0x0800,False,ctypes.c_uint32(tid)))
+    if not h:return 'unknown'
+    ptr=ctypes.c_void_p()
+    try:
+        if kernel.GetProcessIdOfThread(h)!=pid:return 'unknown'
+        if kernel.GetThreadDescription(h,ctypes.byref(ptr))<0 or not ptr.value:return 'unknown'
+        name=ctypes.wstring_at(ptr).casefold()
+        if any(word in name for word in ('audio','sound','wwise','ak::','akbank','fmod','mixer')):
+            return 'audio_name_match'
+        return 'unclassified' if name else 'unknown'
+    finally:
+        if ptr.value:kernel.LocalFree(ptr)
+        kernel.CloseHandle(h)
+
 
 def available_mb():
     # MEMORYSTATUSEX: dwLength, dwMemoryLoad, ullTotalPhys, ullAvailPhys, ...
@@ -88,6 +111,7 @@ class Session:
         self.window=None
         self.comparison=Comparison(reference_seconds)
         self.stalls=[]
+        self.thread_hints={}
         self.foreground_seconds=0.0
         self.active_stall_seconds=0.0
         self.slow=[]
@@ -103,6 +127,20 @@ class Session:
 
     def graphics_log(self):
         return LOG_ID.unpack_from(self.view,LOG_OFFSET)
+
+    def cpu_threads(self,pid):
+        rows=[]
+        for slot in range(THREAD_SLOTS):
+            tid,n,fmas,ticks,peak,slow,quick,checked=THREAD.unpack_from(self.view,THREAD_OFFSET+slot*THREAD.size)
+            if not tid or not n:continue
+            if (pid,tid) not in self.thread_hints:
+                self.thread_hints[pid,tid]=thread_hint(pid,tid)
+            scale=1e6/self.frequency if self.frequency else 0
+            rows.append(dict(slot=slot,hint=self.thread_hints[pid,tid],samples=n,fma_ops=fmas,
+                             mean_us=round(ticks*scale/n,3),peak_us=round(peak*scale,3),
+                             over_100us=slow,fast_reads=quick,checked_reads=checked))
+        overflow=struct.unpack_from('<Q',self.view,MAPPING_SIZE-8)[0]
+        return dict(threads=sorted(rows,key=lambda r:-r['samples']),unassigned_samples=overflow)
 
     def cpu(self):
         result=CPU.unpack_from(self.view,LOG_OFFSET+LOG_ID.size)
@@ -128,6 +166,7 @@ class Session:
                 samples.append(struct.pack('<QQ',low,high)[:size].hex())
         return dict(mode={0:'not_attached',1:'native_avx2',2:'avx_unavailable',
                           3:'avx_fallback',4:'handler_unavailable'}.get(state,'unknown'),
+                    sampled_threads=self.cpu_threads(result[285]),
                     emulated_vpcmpeqd=handled,emulated_fma3=fma,emulated_other_avx2=avx2,
                     emulated_bmi=bmi,emulated_movbe=movbe,
                     emulated_vcvtps2ph=result[300],emulated_vcvtph2ps=result[301],
@@ -262,11 +301,11 @@ class Session:
 
 @contextmanager
 def session(queue,native=False,baseline=False):
-    locator=queue/'profile-cpu-preview2'
+    locator=queue/'profile-cpu-preview3'
     locator.unlink(missing_ok=True)
     token=secrets.token_hex(16)
     profile,requested,diagnostic,cpu_auto,polaris=_runtime.get()
-    size=LOSS_OFFSET+LOSS_BYTES
+    size=MAPPING_SIZE
     flags=(8 if native and not baseline else 0) | (0 if cpu_auto else 256) | (512 if diagnostic else 0) | (1024 if polaris else 0)
     with mmap.mmap(-1,size,tagname='Local\\DoomPascalRT-'+token) as view:
         # Preserve native presentation. Bit 8 enables only the query mask in native.dll.
